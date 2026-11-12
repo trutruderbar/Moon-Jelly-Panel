@@ -296,6 +296,13 @@ namespace JellyPanel
                     }
                 case "clip.pin":
                     return Task.FromResult<object>(Clip.Pin((int)Json.Num(a, "i", -1)));
+                case "clip.delete":
+                    return Task.FromResult<object>(Clip.Delete((int)Json.Num(a, "i", -1)));
+                case "clip.clear":
+                    return Task.Run(() => (object)Clip.Clear());
+                case "clip.addImage":
+                    Clip.AddImage(Json.Str(a, "data"));
+                    return Done;
                 case "http.send":
                     {
                         var url = Json.Str(a, "url", "");
@@ -326,7 +333,23 @@ namespace JellyPanel
                         });
                     }
                 case "screen.capture":
-                    return Task.Run(() => (object)Convert.ToBase64String(ScreenCap.Shot(TargetScreen().Bounds)));
+                    {
+                        // 不帶 x/y/w/h = 整個面板螢幕；帶了 = 面板顯示座標（CSS px）的局部區域
+                        bool region = a.ContainsKey("x");
+                        Rectangle r;
+                        if (region)
+                        {
+                            var origin = PointToScreen(Point.Empty);
+                            double k = DeviceDpi / 96.0;
+                            r = new Rectangle(
+                                origin.X + (int)Math.Round(Json.Num(a, "x") * k),
+                                origin.Y + (int)Math.Round(Json.Num(a, "y") * k),
+                                (int)Math.Round(Json.Num(a, "w") * k),
+                                (int)Math.Round(Json.Num(a, "h") * k));
+                        }
+                        else r = TargetScreen().Bounds;
+                        return Task.Run(() => (object)Convert.ToBase64String(ScreenCap.Shot(r)));
+                    }
                 case "ocr.text":
                     {
                         var data = Json.Str(a, "data");

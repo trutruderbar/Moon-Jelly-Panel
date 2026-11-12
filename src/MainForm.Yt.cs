@@ -139,11 +139,27 @@ namespace JellyPanel
 
         void NapYtNow()
         {
-            var c = yt == null ? null : yt.CoreWebView2;
-            if (c == null || yt.Visible || c.IsSuspended) { ytNap.Stop(); return; }
-            if (c.IsDocumentPlayingAudio || (media != null && media.HasOwnSession())) return; // look again next minute
+            if (yt == null) { if (ytNap != null) ytNap.Stop(); return; }
+            if (yt.Visible) { ytNap.Stop(); return; }
+            var c = yt.CoreWebView2;
+            if (c != null && (c.IsDocumentPlayingAudio || (media != null && media.HasOwnSession()))) return; // look again next minute
             ytNap.Stop();
-            try { c.TrySuspendAsync(); } catch (Exception ex) { Log.Error("yt-suspend", ex); }
+            DisposeYt(); // 徹底移除第二個 WebView2：視窗樹裡只剩一個，dock 觸控才不會被干擾（WebView2 #5371）
+        }
+
+        /// <summary>整個銷毀內嵌瀏覽器（離開分頁一段時間後）。下次進入會自動重建。</summary>
+        void DisposeYt()
+        {
+            if (yt == null) return;
+            try
+            {
+                Controls.Remove(yt);
+                yt.Dispose();
+            }
+            catch (Exception ex) { Log.Error("yt-dispose", ex); }
+            yt = null;
+            ytWanted = false;
+            MediaService.OwnWebMedia = false;
         }
 
         void ResumeYt()

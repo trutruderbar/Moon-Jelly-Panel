@@ -5,7 +5,7 @@ import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
 import { popIn, wobble, squish } from '../core/spring.js';
 import * as bridge from '../core/bridge.js';
-import { segmented, slider, toggle, knob, emptyState, holdButton, toast } from '../ui/components.js';
+import { segmented, slider, toggle, knob, emptyState, holdButton, toast, confirmSheet } from '../ui/components.js';
 import { formIcon } from './home.js';
 
 let panes = {}, tab, subs = { meters: null, mic: null }, root;
@@ -309,15 +309,16 @@ function powerPane() {
 // ================================================================ 工具（剪貼簿 / OCR / 計算機）
 
 function toolsPane() {
-  let listEl, calcVal = '0';
+  let listEl, calcVal = '0', mem = 0, lastExpr = '';
 
+  // ---- 剪貼簿歷史：點=貼回、長按=釘選、×=刪除
   const load = async () => {
     let items = [];
     try { items = await bridge.call('clip.list'); } catch { items = []; }
     listEl.replaceChildren(...items.map((it) => {
       const row = it.kind === 'img'
-        ? h('button.clip-row' + (it.pin ? '.pinned' : ''), h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t))
-        : h('button.clip-row' + (it.pin ? '.pinned' : ''), h('span.clip-text', it.text || ''), h('span.clip-meta', (it.pin ? '📌 ' : '') + it.t));
+        ? h('button.clip-row' + (it.pin ? '.pinned' : ''), h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t), h('span.clip-x', { html: icon('close') }))
+        : h('button.clip-row' + (it.pin ? '.pinned' : ''), h('span.clip-text', it.text || ''), h('span.clip-meta', (it.pin ? '📌 ' : '') + it.t), h('span.clip-x', { html: icon('close') }));
       row.addEventListener('click', async () => {
         sfx.pop(1.2);
         squish(row, 0.1);
@@ -331,18 +332,63 @@ function toolsPane() {
         await bridge.call('clip.pin', { i: it.i }).catch(() => {});
         load();
       });
+      row.querySelector('.clip-x').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        sfx.soft();
+        await bridge.call('clip.delete', { i: it.i }).catch(() => {});
+        load();
+      });
       return row;
     }));
-    if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆（長按可釘選）'));
+    if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆'));
   };
+
+  // ---- 框選擷取：全螢幕遮罩上拖拉範圍，放開後才真正截圖（看得到選了哪裡）
+  const pickRegion = () => new Promise((resolve) => {
+    const ov = h('div.pick-overlay');
+    const box = h('div.pick-rect.hidden');
+    const hint = h('div.pick-hint', '拖曳選取要辨識的範圍，放開後擷取');
+    const cancel = h('button.pick-cancel', '取消');
+    ov.append(hint, box, cancel);
+    let sx = 0, sy = 0, drag = false;
+    const move = (e) => {
+      box.style.left = Math.min(sx, e.clientX) + 'px';
+      box.style.top = Math.min(sy, e.clientY) + 'px';
+      box.style.width = Math.abs(e.clientX - sx) + 'px';
+      box.style.height = Math.abs(e.clientY - sy) + 'px';
+      box.classList.remove('hidden');
+    };
+    ov.addEventListener('pointerdown', (e) => {
+      if (e.target === cancel) return;
+      try { ov.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      drag = true; sx = e.clientX; sy = e.clientY;
+      hint.style.display = 'none';
+      move(e);
+    });
+    ov.addEventListener('pointermove', (e) => { if (drag) move(e); });
+    const done = (e) => {
+      if (!drag) return;
+      drag = false;
+      const r = { x: Math.min(sx, e.clientX), y: Math.min(sy, e.clientY), w: Math.abs(e.clientX - sx), h: Math.abs(e.clientY - sy) };
+      ov.remove();
+      resolve(r.w > 12 && r.h > 12 ? r : null);
+    };
+    ov.addEventListener('pointerup', done);
+    ov.addEventListener('pointercancel', () => { ov.remove(); resolve(null); });
+    cancel.addEventListener('click', () => { ov.remove(); resolve(null); });
+    document.body.appendChild(ov);
+  });
 
   const ocr = async () => {
     sfx.tap();
-    toast('正在擷取螢幕文字…', 'info');
+    const r = await pickRegion();
+    if (!r) return;
+    await new Promise((res) => setTimeout(res, 400)); // 等遮罩完全消失才截圖
+    toast('正在辨識文字…', 'info');
     try {
-      const png = await bridge.call('screen.capture');
+      const png = await bridge.call('screen.capture', { x: r.x, y: r.y, w: r.w, h: r.h });
       const text = await bridge.call('ocr.text', { data: png });
-      if (!text) { toast('沒有找到文字', 'info'); return; }
+      if (!text) { toast('框選的範圍裡沒有找到文字', 'info'); return; }
       await bridge.call('clip.add', { text });
       sfx.success();
       toast('已擷取 ' + text.length + ' 個字', 'check');
@@ -350,27 +396,67 @@ function toolsPane() {
     } catch (e) { toast(e.message || '擷取失敗', 'xCircle'); }
   };
 
-  const ocrBtn = h('button.gummy', h('span', { html: icon('crop') }), '擷取螢幕文字');
+  const clearBtn = h('button.chip', h('span', { html: icon('trash') }), '清空');
+  clearBtn.addEventListener('click', async () => {
+    sfx.tap();
+    const ok = await confirmSheet({ title: '清空剪貼簿？', text: '釘選的項目會保留。', ok: '清空', danger: true });
+    if (!ok) return;
+    try { const n = await bridge.call('clip.clear'); toast(n ? '已清空 ' + n + ' 筆' : '沒有東西可清', 'trash'); } catch { }
+    load();
+  });
+  const ocrBtn = h('button.gummy', h('span', { html: icon('crop') }), '框選擷取文字');
   ocrBtn.addEventListener('click', ocr);
   listEl = h('div.clip-list');
 
+  // ---- 計算機：算式記錄 + √ / x² / 1/x / ± / 記憶體（M+ / MR）
+  const hist = h('div.calc-hist');
   const disp = h('div.calc-disp.num', '0');
   const grid = h('div.calc-grid');
-  const B1 = [['C', 'c'], ['(', ')'], ['%', '%'], ['÷', '/'], ['7', '7'], ['8', '8'], ['9', '9'], ['×', '*'], ['4', '4'], ['5', '5'], ['6', '6'], ['−', '-'], ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+'], ['0', '0'], ['.', '.'], ['⌫', 'B'], ['=', '=']];
+  const plain = () => (/^-?[0-9]+$|^-?[0-9]+\.[0-9]+$/.test(calcVal) ? Number(calcVal) : null);
+  const round = (v) => (isFinite(v) ? String(Math.round(v * 1e10) / 1e10) : '錯誤');
+  const update = () => {
+    disp.textContent = calcVal;
+    disp.classList.toggle('err', calcVal === '錯誤');
+    hist.textContent = lastExpr;
+  };
+  const fn = (k) => {
+    if (k === 'm+') {
+      const v = plain();
+      if (v != null) { mem += v; toast('記憶體 ' + mem, 'calc'); }
+      return;
+    }
+    if (k === 'mr') { calcVal = String(mem); update(); return; }
+    const v = plain();
+    if (v == null) { calcVal = '錯誤'; update(); return; }
+    if (k === 'sqrt') calcVal = v < 0 ? '錯誤' : round(Math.sqrt(v));
+    else if (k === 'sqr') calcVal = round(v * v);
+    else if (k === 'inv') calcVal = v === 0 ? '錯誤' : round(1 / v);
+    else if (k === 'neg') calcVal = String(-v);
+    update();
+  };
   const push = (s) => {
-    if (s === 'C') calcVal = '0';
+    if (s === 'C') { calcVal = '0'; lastExpr = ''; }
     else if (s === 'B') calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
     else if (s === '=') {
       try {
         if (!/^[0-9+\-*/().%\s]+$/.test(calcVal)) throw new Error();
         const r = Function('"use strict";return (' + calcVal.replace(/%/g, '/100') + ')')();
-        calcVal = isFinite(r) ? String(Math.round(r * 1e10) / 1e10) : '錯誤';
-      } catch { calcVal = '錯誤'; }
+        if (!isFinite(r)) throw new Error();
+        lastExpr = calcVal + ' =';
+        calcVal = String(Math.round(r * 1e10) / 1e10);
+      } catch { lastExpr = calcVal + ' ='; calcVal = '錯誤'; }
     }
     else calcVal = calcVal === '0' || calcVal === '錯誤' ? s : calcVal + s;
-    disp.textContent = calcVal;
-    disp.classList.toggle('err', calcVal === '錯誤');
+    update();
   };
+  const FUNC = [['√', 'sqrt'], ['x²', 'sqr'], ['1/x', 'inv'], ['±', 'neg'], ['M+', 'm+'], ['MR', 'mr']];
+  const funcRow = h('div.calc-func');
+  for (const [label, k] of FUNC) {
+    const b = h('button.calc-key.fn', label);
+    b.addEventListener('click', () => { sfx.tick(); fn(k); });
+    funcRow.appendChild(b);
+  }
+  const B1 = [['C', 'c'], ['(', '('], [')', ')'], ['÷', '/'], ['7', '7'], ['8', '8'], ['9', '9'], ['×', '*'], ['4', '4'], ['5', '5'], ['6', '6'], ['−', '-'], ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+'], ['0', '0'], ['.', '.'], ['⌫', 'B'], ['=', '=']];
   for (const [label, val] of B1) {
     const b = h('button.calc-key' + (label === '=' ? '.eq' : ''), label);
     b.addEventListener('click', () => { sfx.tick(); push(val); });
@@ -383,11 +469,13 @@ function toolsPane() {
     toast('已複製 ' + calcVal, 'check');
   });
 
+  // ---- 版面：左剪貼簿（直向長列表）、右計算機
   const el = h('div.ctl-tools',
     h('div.card.ctl-clip',
-      h('div.card-title', h('span', { html: icon('paste') }), h('span', '剪貼簿'), h('span.sp'), h('span.sub', '長按釘選'), ocrBtn),
+      h('div.card-title', h('span', { html: icon('paste') }), h('span', '剪貼簿'), h('span.sp'), clearBtn, ocrBtn),
       listEl),
-    h('div.card.calc-card', h('div.card-title', h('span', { html: icon('calc') }), h('span', '計算機'), h('span.sp'), h('span.sub', '點結果複製')), disp, grid));
+    h('div.tools-right',
+      h('div.card.calc-card', h('div.card-title', h('span', { html: icon('calc') }), h('span', '計算機'), h('span.sp'), h('span.sub', '點結果複製')), hist, disp, funcRow, grid)));
   load();
   el.refresh = load;
   return el;

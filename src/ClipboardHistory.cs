@@ -137,6 +137,57 @@ namespace JellyPanel
             }
         }
 
+        /// <summary>刪除第 i 筆。</summary>
+        public static bool Delete(int i)
+        {
+            lock (gate)
+            {
+                if (i < 0 || i >= items.Count) return false;
+                items.RemoveAt(i);
+                return true;
+            }
+        }
+
+        /// <summary>清空所有未釘選的項目，回傳刪除數量。</summary>
+        public static int Clear()
+        {
+            lock (gate) return items.RemoveAll((x) => !x.Pin);
+        }
+
+        /// <summary>把一張圖片（base64 PNG）加進歷史（給全螢幕截圖用）。</summary>
+        public static void AddImage(string base64)
+        {
+            byte[] png = DecodePng(base64);
+            if (png == null) return;
+            suppress = true;
+            try
+            {
+                using (var ms = new MemoryStream(png))
+                using (var img = new Bitmap(ms))
+                    Clipboard.SetImage(img);
+            }
+            catch { }
+            finally { suppress = false; }
+            lock (gate)
+            {
+                items.Insert(0, new Item { Png = png, T = DateTime.Now });
+                Evict();
+            }
+        }
+
+        static byte[] DecodePng(string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return null;
+            if (base64.StartsWith("data:"))
+            {
+                int i = base64.IndexOf(',');
+                if (i < 0) return null;
+                base64 = base64.Substring(i + 1);
+            }
+            try { return Convert.FromBase64String(base64); } catch { return null; }
+        }
+
+
         public static List<object> List()
         {
             var list = new List<object>();
