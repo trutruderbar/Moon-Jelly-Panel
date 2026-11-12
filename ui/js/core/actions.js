@@ -21,12 +21,18 @@ export const PRESETS = [
   { key: 'paste', label: '貼上', icon: 'paste', color: '#8a93a8', action: { type: 'keys', keys: ['ctrl', 'V'] } },
   { key: 'cut', label: '剪下', icon: 'cut', color: '#8a93a8', action: { type: 'keys', keys: ['ctrl', 'X'] } },
   { key: 'undo', label: '復原', icon: 'undo', color: '#8a93a8', action: { type: 'keys', keys: ['ctrl', 'Z'] } },
-  { key: 'lock', label: '鎖定', icon: 'lock', color: '#ff5872', action: { type: 'power', what: 'lock' } },
+  { key:'lock', label: '鎖定', icon: 'lock', color: '#ff5872', action: { type: 'power', what: 'lock' } },
   { key: 'displayoff', label: '關閉螢幕', icon: 'displayOff', color: '#46284f', action: { type: 'power', what: 'displayoff' } },
   { key: 'settings', label: 'Windows 設定', icon: 'gear', color: '#5b8cff', action: { type: 'url', url: 'ms-settings:' } },
   { key: 'calc', label: '小算盤', icon: 'calc', color: '#20c997', action: { type: 'app', id: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App' } },
   { key: 'youtube', label: 'YouTube', icon: 'youtube', color: '#ff4e45', action: { type: 'page', page: 'youtube' } },
   { key: 'photos', label: '相簿', icon: 'photo', color: '#ff9d6c', action: { type: 'page', page: 'photos' } },
+  { key: 'gameshot', label: '遊戲截圖', icon: 'crop', color: '#2fb3ff', action: { type: 'keys', keys: ['win', 'alt', 'printscreen'] } },
+  { key: 'gamerec', label: '遊戲錄影', icon: 'pulse', color: '#2fb3ff', action: { type: 'keys', keys: ['win', 'alt', 'R'] } },
+  { key: 'micmute', label: '麥克風開關', icon: 'micOff', color: '#ff5872', action: { type: 'mic' } },
+  { key: 'winmove', label: '視窗搬家', icon: 'switchTo', color: '#5b8cff', action: { type: 'winmove' } },
+  { key: 'deskl', label: '虛擬桌面 ←', icon: 'layers', color: '#5b8cff', action: { type: 'keys', keys: ['win', 'ctrl', 'left'] } },
+  { key: 'deskr', label: '虛擬桌面 →', icon: 'layers', color: '#5b8cff', action: { type: 'keys', keys: ['win', 'ctrl', 'right'] } },
 ];
 
 export function fromPreset(key) {
@@ -44,6 +50,15 @@ export async function runAction(a) {
     case 'media': return bridge.call('media.key', { key: a.key });
     case 'power': return bridge.call('sys.power', { action: a.what });
     case 'page': return go(a.page);
+    case 'winmove': return bridge.call('win.move', { to: a.to || 'primary' });
+    case 'mic': {
+      const { live } = await import('./live.js');
+      if (!live.audio) await live.refreshAudio();
+      const a2 = live.audio;
+      const dev = a2 && a2.capture && a2.defaultCapture ? a2.capture.find((d) => d.id === a2.defaultCapture) : null;
+      if (!dev) return null;
+      return bridge.call('audio.mute', { id: dev.id, capture: true, mute: !dev.mute }).then(() => live.refreshAudio());
+    }
     default: return null;
   }
 }

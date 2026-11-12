@@ -267,12 +267,26 @@ const SORTS = [
 function appsPane() {
   const list = h('div.app-list.scroll-y');
   const count = h('span.sub');
+  const usageLine = h('div.usage-line', h('span', { html: icon('timer') }), h('span.usage-txt', ''));
   const sort = segmented({ options: SORTS, value: store.get('procs.sort'), small: true, onChange: (v) => { store.set('procs.sort', v); render(last, true); } });
   const header = h('div.app-row.app-header', h('span'), h('span', '程式'), ...SORTS.map((s) => h('span', { dataset: { k: s.value } }, s.label)));
   for (const sp of header.querySelectorAll('[data-k]')) sp.addEventListener('click', () => { sort.setValue(sp.dataset.k); store.set('procs.sort', sp.dataset.k); render(last, true); });
-  const el = h('div.apps-pane', h('div.row.apps-head', h('span', { html: icon('sort') }), sort, h('span.sp'), count), header, list);
+  const el = h('div.apps-pane', usageLine, h('div.row.apps-head', h('span', { html: icon('sort') }), sort, h('span.sp'), count), header, list);
   const rows = new Map();
   let last = [];
+  // A7 今日前景：最常用的程式與累計時間
+  const loadUsage = async () => {
+    try {
+      const u = await bridge.call('usage.today');
+      if (!u || !u.length) { usageLine.classList.add('hidden'); return; }
+      usageLine.classList.remove('hidden');
+      const mins = u.reduce((a, x) => a + x.mins, 0);
+      usageLine.querySelector('.usage-txt').textContent =
+        `今日前景 ${Math.floor(mins / 60)} 小時 ${mins % 60} 分　·　` + u.slice(0, 3).map((x) => `${x.name} ${x.mins >= 60 ? Math.floor(x.mins / 60) + 'h' : x.mins + '分'}`).join('、');
+    } catch { usageLine.classList.add('hidden'); }
+  };
+  loadUsage();
+  setInterval(() => { if (el.classList.contains('on')) loadUsage(); }, 60000);
 
   const rowFor = (p) => {
     let r = rows.get(p.pid);

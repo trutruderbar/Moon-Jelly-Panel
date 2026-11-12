@@ -11,6 +11,7 @@ import { initBackground } from './ui/background.js';
 import { initStandby } from './fx/standby.js';
 import { appForSession } from './core/art.js';
 import { rememberMediaApp } from './core/actions.js';
+import { toast } from './ui/components.js';
 
 register('home', () => import('./pages/home.js'));
 register('monitor', () => import('./pages/monitor.js'));
@@ -18,6 +19,8 @@ register('media', () => import('./pages/media.js'));
 register('youtube', () => import('./pages/youtube.js'));
 register('photos', () => import('./pages/photos.js'));
 register('draw', () => import('./pages/draw.js'));
+register('sound', () => import('./pages/sound.js'));
+register('tools', () => import('./pages/tools.js'));
 register('control', () => import('./pages/control.js'));
 register('deck', () => import('./pages/deck.js'));
 register('play', () => import('./pages/play.js'));
@@ -122,6 +125,17 @@ async function boot() {
   go('home');
 
   for (const k of ['theme', 'accent', 'motion', 'calm', 'sound', 'soundVol']) store.on(k, applyTheme);
+  // C2 系統警報：GPU 溫度超過門檻（alert.gpuTemp，0 = 關）就提醒一次，10 分鐘內不重複。
+  let alertAt = 0;
+  live.on('stats', (s) => {
+    const th = Number(store.get('alert.gpuTemp') ?? 85);
+    const g = s && s.gpu && s.gpu[0];
+    if (th > 0 && g && g.temp >= th && Date.now() - alertAt > 600000) {
+      alertAt = Date.now();
+      sfx.fail();
+      toast(`GPU 溫度 ${g.temp}°C 偏高（門檻 ${th}°C）`, 'thermo');
+    }
+  });
   // Learn which apps this PC plays media with, so the music launchers follow real use instead of a fixed list.
   live.on('media', (m) => {
     for (const s of m.sessions || []) if (s.status === 'playing') { const a = appForSession(s); if (a) rememberMediaApp(a.id); }

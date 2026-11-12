@@ -96,6 +96,7 @@ namespace JellyPanel
                 ShowPanel();
                 return;
             }
+            if (m.Msg == Native.WM_CLIPBOARDUPDATE) { Clip.Record(); return; }
             if (m.Msg == Native.WM_DISPLAYCHANGE)
                 BeginInvoke(new Action(OnDisplaysChanged));
             base.WndProc(ref m);
@@ -122,6 +123,8 @@ namespace JellyPanel
                 Close();
                 return;
             }
+            Native.AddClipboardFormatListener(Handle);
+            Remote.Handler = (cmd, arg) => BeginInvoke(new Action(() => RemoteExec(cmd, arg)));
             StartServices();
         }
 
@@ -130,8 +133,36 @@ namespace JellyPanel
             SaveBounds();
             store.Flush();
             try { audio.Stop(); sys.Stop(); } catch { }
+            try { Native.RemoveClipboardFormatListener(Handle); } catch { }
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosing(e);
+        }
+
+        /// <summary>手機遙控的白名單命令：丟回 UI 執行緒後與面板共用同一套後端。</summary>
+        void RemoteExec(string cmd, string arg)
+        {
+            switch (cmd)
+            {
+                case "media":
+                    if (arg == "volup" || arg == "voldown" || arg == "volmute" || arg == "playpause" || arg == "prev" || arg == "next")
+                        SystemControl.SendCombo(new object[] { arg });
+                    break;
+                case "volume":
+                    double v;
+                    if (double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v))
+                        audio.Run(() => { audio.SetVolume("", false, v); return null; });
+                    break;
+                case "shot":
+                    SystemControl.SendCombo(new object[] { "win", "shift", "S" });
+                    break;
+                case "lock":
+                    SystemControl.Power("lock", Handle);
+                    break;
+                case "sleep":
+                    int min;
+                    if (int.TryParse(arg, out min)) GameMode.SetSleep(min);
+                    break;
+            }
         }
 
         protected override void OnResizeEnd(EventArgs e)

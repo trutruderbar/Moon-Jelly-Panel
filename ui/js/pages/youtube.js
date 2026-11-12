@@ -1,12 +1,24 @@
 // The browser page: YouTube, Google search and any website live in a second native WebView
 // placed exactly over the frame card.
-import { h } from '../core/util.js';
+import { h, onLongPress } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live } from '../core/live.js';
+import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
+import { sheet, toast, confirmSheet } from '../ui/components.js';
 import * as bridge from '../core/bridge.js';
 
-let frame, btns = {}, active = false, timer = 0, loading, urlInput;
+let frame, btns = {}, active = false, timer = 0, loading, urlInput, quick;
+const BM_DEFAULT = [
+  { n: 'Google', u: 'https://www.google.com/' },
+  { n: '訂閱內容', u: 'https://m.youtube.com/feed/subscriptions' },
+  { n: '媒體庫', u: 'https://m.youtube.com/feed/library' },
+];
+const bookmarks = () => {
+  let b = store.get('browser.bookmarks');
+  if (!Array.isArray(b)) { b = BM_DEFAULT; store.set('browser.bookmarks', b); }
+  return b;
+};
 
 function rectOf(el) {
   let x = 0, y = 0, e = el;
@@ -68,6 +80,8 @@ export default {
 
     loading = h('div.yt-loading', h('div.yt-blob'), h('span', '瀏覽器'));
     frame = h('div.card.yt-frame', loading);
+    quick = h('div.yt-quick');
+    renderBookmarks();
     el.append(
       h('div.page-head.yt-bar',
         mk('back', 'back', '上一頁', () => nav('back')),
@@ -76,14 +90,58 @@ export default {
         mk('home', 'home', 'YouTube 首頁', () => nav('home')),
         urlInput,
         mk('go', 'search', '前往', go),
-        h('div.yt-quick',
-          h('button.chip', { onclick: () => nav('url', 'https://www.google.com/') }, h('span', { html: icon('search') }), 'Google'),
-          h('button.chip', { onclick: () => nav('url', 'https://m.youtube.com/feed/subscriptions') }, h('span', { html: icon('star') }), '訂閱內容'),
-          h('button.chip', { onclick: () => nav('url', 'https://m.youtube.com/feed/library') }, h('span', { html: icon('list') }), '媒體庫')),
+        quick,
         h('span.sp'),
         h('div.yt-title.ellipsis'),
         mk('kb', 'keyboard', '觸控鍵盤', () => bridge.send('sys.touchkb'))),
       frame);
+
+    function renderBookmarks() {
+      const bms = bookmarks();
+      quick.replaceChildren(
+        ...bms.map((b, i) => {
+          const c = h('button.chip', h('span', { html: icon(b.u.includes('youtube') ? 'youtube' : 'globe') }), b.n);
+          c.addEventListener('click', () => { urlInput.value = ''; nav('url', b.u); });
+          onLongPress(c, () => editBookmark(i));
+          return c;
+        }),
+        h('button.chip.bm-add', { title: '新增書籤', html: icon('plus') }));
+      const add = quick.querySelector('.bm-add');
+      add.addEventListener('click', () => editBookmark(-1));
+    }
+
+    /** 長按書籤編輯/刪除；按「新增」則 i = -1。 */
+    function editBookmark(i) {
+      sfx.soft();
+      const bms = bookmarks();
+      const cur = i >= 0 ? bms[i] : { n: '', u: 'https://' };
+      const name = h('input.field', { value: cur.n, maxlength: 16, placeholder: '名稱' });
+      const url = h('input.field', { value: cur.u, placeholder: 'https://…' });
+      const del = i >= 0 ? h('button.gummy.ghost', h('span', { html: icon('trash') }), '刪除') : null;
+      const save = h('button.gummy', h('span', { html: icon('check') }), '儲存');
+      const s = sheet({
+        title: i >= 0 ? '編輯書籤' : '新增書籤',
+        body: [name, url, h('div.row', { style: { justifyContent: 'flex-end' } }, del, save)],
+      });
+      s.el.style.width = 'min(480px, 92vw)';
+      if (del) del.addEventListener('click', async () => {
+        if (!(await confirmSheet({ title: `刪除「${cur.n}」？`, ok: '刪除', danger: true }))) return;
+        bms.splice(i, 1);
+        store.set('browser.bookmarks', bms);
+        s.close();
+        renderBookmarks();
+      });
+      save.addEventListener('click', () => {
+        const n = name.value.trim(), u = url.value.trim();
+        if (!n || !/^https?:\/\//i.test(u)) { toast('名稱和網址要填好（網址要 http 開頭）', 'info'); return; }
+        if (i >= 0) bms[i] = { n, u };
+        else bms.push({ n, u });
+        store.set('browser.bookmarks', bms);
+        s.close();
+        renderBookmarks();
+        sfx.success();
+      });
+    }
     new ResizeObserver(() => { if (active) place(); }).observe(frame);
     live.on('overlay', () => { if (active) place(); });
     live.on('win', () => { if (active) setTimeout(place, 80); });

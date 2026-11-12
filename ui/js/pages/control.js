@@ -212,7 +212,58 @@ function powerPane() {
     holdButton({ label: '關機', ic: 'power', color: '#ff5872', onConfirm: () => bridge.call('sys.power', { action: 'shutdown' }), cls: 'power-hold' }),
   );
   const brightCard = h('div.card.ctl-bright', h('div.card-title', h('span', { html: icon('sun') }), h('span', '螢幕亮度')), bright);
+
+  // ---- 遊戲模式 (A1)：關通知 + 效能全開，離開自動還原
+  const gameTgl = toggle({
+    value: live.gameOn,
+    onChange: async (v) => {
+      try {
+        const info = await bridge.call('game.set', { on: v });
+        live.gameOn = !!info.on;
+        document.documentElement.classList.toggle('gaming', !!info.on);
+        sfx.success();
+        toast(info.on ? '遊戲模式：通知已關、電源全開' : '已離開遊戲模式，設定還原', v ? 'gamepad' : 'moon');
+      } catch { toast('切換失敗', 'xCircle'); }
+    },
+  });
+  const gameCard = h('div.card.ctl-game',
+    h('div.card-title', h('span', { html: icon('gamepad') }), h('span', '遊戲模式'), h('span.sp'), gameTgl),
+    h('div.sub', '關閉 Windows 通知、電源切高效能、待機暫停；離開時自動還原'));
+
+  // ---- 睡眠計時器 (A6)
+  const sleepInfo = h('span.sub');
+  const sleepSeg = segmented({
+    options: [{ value: 0, label: '關' }, { value: 15, label: '15 分' }, { value: 30, label: '30 分' }, { value: 60, label: '1 小時' }, { value: 120, label: '2 小時' }],
+    value: 0, small: true,
+    onChange: async (v) => {
+      try {
+        const info = await bridge.call('sleep.set', { min: v });
+        live.sleepAt = info.sleepAt ? new Date(info.sleepAt) : null;
+        sfx.tick();
+        toast(v ? `電腦將在 ${v} 分鐘後睡眠` : '已取消睡眠計時', 'moon');
+        tickSleep();
+      } catch { /* ignore */ }
+    },
+  });
+  const tickSleep = () => {
+    if (!live.sleepAt) { sleepInfo.textContent = ''; return; }
+    const r = Math.max(0, Math.ceil((live.sleepAt - Date.now()) / 60000));
+    sleepInfo.textContent = r ? `約 ${Math.floor(r / 60)} 小時 ${r % 60} 分後睡眠` : '正在睡眠…';
+  };
+  const sleepCard = h('div.card.ctl-sleep',
+    h('div.card-title', h('span', { html: icon('moon') }), h('span', '睡眠計時器'), h('span.sp'), sleepInfo),
+    sleepSeg);
+  setInterval(tickSleep, 30000);
+  bridge.call('game.get').then((info) => {
+    live.gameOn = !!info.on;
+    document.documentElement.classList.toggle('gaming', !!info.on);
+    gameTgl.setValue(info.on);
+    if (info.sleepAt) { live.sleepAt = new Date(info.sleepAt); tickSleep(); }
+  }).catch(() => {});
+
   el.append(
+    gameCard,
+    sleepCard,
     brightCard,
     h('div.card.ctl-plan', h('div.card-title', h('span', { html: icon('bolt') }), h('span', '電源計畫')), plans, modes),
     h('div.card.ctl-actions', h('div.card-title', h('span', { html: icon('power') }), h('span', '電源'), h('span.sp'), h('span.sub', '重要動作請按住')), actions));

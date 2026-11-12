@@ -2,6 +2,7 @@ import { h, uid, onSwipe, clamp } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
+import { live } from '../core/live.js';
 import { popIn, wobble, squish } from '../core/spring.js';
 import { segmented, sheet, toast, confirmSheet } from '../ui/components.js';
 import { deckButtons, runAction, appIconUrl, buttonImage, installedApps, PRESETS, fromPreset } from '../core/actions.js';
@@ -25,6 +26,18 @@ function tileEl(b) {
   return t;
 }
 
+/** C4: stateful tiles (mic mute) get a live on-air dot. */
+function syncStates() {
+  const a = live.audio;
+  const mic = a && a.capture && a.defaultCapture ? (a.capture.find((d) => d.id === a.defaultCapture) || {}).mute : null;
+  [...grid.querySelectorAll('.deck-tile')].forEach((t) => {
+    if (t._b && t._b.action && t._b.action.type === 'mic' && mic !== null && mic !== undefined) {
+      t.classList.add('stateful');
+      t.classList.toggle('state-on', !!mic);
+    }
+  });
+}
+
 function render() {
   const pages = Math.max(1, Math.ceil((list.length + (editing ? 1 : 0)) / PER));
   page = clamp(page, 0, pages - 1);
@@ -42,6 +55,7 @@ function render() {
     return d;
   }) : []));
   [...grid.children].forEach((c, i) => popIn(c, i * 18));
+  syncStates();
 }
 
 function save() { store.set('deck', list); }
@@ -292,6 +306,8 @@ export default {
     initDrag();
     list = await deckButtons();
     render();
+    live.on('audio', syncStates);
+    live.refreshAudio();
     store.on('deck', (v) => { if (Array.isArray(v) && v !== list) { list = v; } });
   },
   show() { if (grid && grid.children.length) [...grid.children].forEach((c, i) => popIn(c, i * 15)); },

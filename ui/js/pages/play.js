@@ -1,11 +1,12 @@
-// Playground: mini games + the pet's room.
+// Playground: mini games + the pet's room + the Steam library.
 import { h, fitCanvas, loop, rand, holdSmooth } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live } from '../core/live.js';
 import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
 import { popIn, wobble, squish } from '../core/spring.js';
-import { toast } from '../ui/components.js';
+import { toast, segmented, emptyState } from '../ui/components.js';
+import * as bridge from '../core/bridge.js';
 import { createPet, getPet, onPetChange, petGain, xpFor } from '../pet/pet.js';
 
 const GAMES = [
@@ -151,16 +152,69 @@ function petRoom(host) {
   return () => off();
 }
 
+// ================================================================ steam (A4)
+
+let steamGrid = null, steamLoaded = false;
+
+function renderSteam(el) {
+  if (!steamGrid) return;
+  steamGrid.replaceChildren(h('div.photos-loading', h('div.yt-blob')));
+  bridge.call('steam.list').then((games) => {
+    if (!steamGrid) return;
+    if (!games.length) {
+      steamGrid.replaceChildren(emptyState('找不到 Steam 或沒有已安裝的遊戲'));
+      return;
+    }
+    steamGrid.replaceChildren(...games.map((g) => {
+      const t = h('button.tile.steam-tile', { style: { '--c': 'var(--accent)' } },
+        g.cover ? h('img', { src: `https://img.jellypanel/icon?s=192&p=${encodeURIComponent(g.cover)}`, loading: 'lazy' })
+                : h('span.tile-ic', { html: icon('gamepad') }),
+        h('span.tile-label.ellipsis', g.name));
+      t.addEventListener('click', () => { sfx.pop(1.1); wobble(t, 0.15); bridge.call('steam.launch', { appid: g.appid }).catch(() => {}); });
+      return t;
+    }));
+    [...steamGrid.children].forEach((c, i) => popIn(c, i * 20));
+  }).catch(() => steamGrid.replaceChildren(emptyState('Steam 讀取失敗')));
+}
+
+function openSteam() {
+  sfx.tap();
+  bridge.call('sys.launch', { target: 'steam://open/games' }).catch(() => {});
+}
+
+// ================================================================ page
+
 export default {
   mount(el) {
     root = el;
     el.classList.add('play-page');
     hub = h('div.game-hub');
     stage = h('div.game-stage.hidden');
-    el.append(hub, stage);
+    steamGrid = h('div.steam-grid.hidden');
+    const tab = segmented({
+      options: [{ value: 'games', label: '小遊戲', icon: 'gamepad' }, { value: 'steam', label: 'Steam', icon: 'rocket' }],
+      value: 'games', small: true,
+      onChange: (v) => {
+        store.set('play.tab', v);
+        hub.classList.toggle('hidden', v !== 'games');
+        stage.classList.add('hidden');
+        steamGrid.classList.toggle('hidden', v !== 'steam');
+        if (v !== 'games') { if (current) close(); renderSteam(el); }
+      },
+    });
+    const steamBtn = h('button.gummy.sm.ghost', h('span', { html: icon('rocket') }), '開啟 Steam');
+    steamBtn.addEventListener('click', openSteam);
+    el.append(
+      h('div.page-head', h('div.ph-title', h('span', { html: icon('gamepad') }), h('b', '遊樂場')), h('span.sp'), steamBtn, tab),
+      hub, stage, steamGrid);
+    if (store.get('play.tab') === 'steam') {
+      hub.classList.add('hidden');
+      steamGrid.classList.remove('hidden');
+      renderSteam(el);
+    }
     buildHub();
   },
-  show() { if (!current) buildHub(); else if (!live.gameActive) { live.gameActive = true; holdSmooth(true); } },
+  show() { if (!current && !steamGrid.classList.contains('hidden')) renderSteam(root); else if (!current) buildHub(); else if (!live.gameActive) { live.gameActive = true; holdSmooth(true); } },
   hide() { if (live.gameActive) holdSmooth(false); live.gameActive = false; if (current && current.pause) current.pause(); },
   reselect() { if (current) { sfx.soft(); close(); } },
 };

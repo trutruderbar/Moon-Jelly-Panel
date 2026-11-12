@@ -141,6 +141,35 @@ export async function openSettings() {
     catch { toast('建立捷徑失敗', 'info'); }
   });
 
+  // ---- 手機遙控 (C5)：同一個 Wi-Fi 的手機開網頁控制電腦
+  const remoteUrl = h('span.sub.ellipsis', { style: { maxWidth: '100%', display: 'none' } }, '');
+  const remoteTgl = toggle({
+    value: false,
+    onChange: async (v) => {
+      try {
+        const r = await bridge.call('remote.set', { on: v });
+        remoteUrl.textContent = r.url || '';
+        remoteUrl.style.display = r.url ? '' : 'none';
+        toast(v ? '手機遙控已開啟' : '手機遙控已關閉', 'switchTo');
+        sfx.tap();
+      } catch { toast('無法啟動手機遙控', 'xCircle'); }
+    },
+  });
+  bridge.call('remote.get').then((r) => {
+    remoteTgl.setValue(r.on);
+    remoteUrl.textContent = r.url || '';
+    remoteUrl.style.display = r.url ? '' : 'none';
+  }).catch(() => {});
+  const remoteCtl = h('div.col-setting', remoteTgl, remoteUrl);
+  remoteCtl.addEventListener('click', (e) => { if (e.target === remoteUrl && remoteUrl.textContent) { sfx.tap(); toast(remoteUrl.textContent, 'info'); } });
+
+  // ---- C2 警報門檻
+  const tempSeg = segmented({
+    options: [{ value: 0, label: '關' }, { value: 80, label: '80°' }, { value: 85, label: '85°' }, { value: 90, label: '90°' }],
+    value: Number(store.get('alert.gpuTemp') ?? 85), small: true,
+    onChange: (v) => store.set('alert.gpuTemp', v),
+  });
+
   body.append(
     h('div.section-title', '外觀風格'), themeCards(),
     row('brush', '主色', accentRow()),
@@ -162,6 +191,10 @@ export async function openSettings() {
     h('div.row', { style: { justifyContent: 'flex-end', marginTop: '6px' } }, preview),
     h('div.section-title', '網路'),
     row('globe', '延遲測試位址', pingHost),
+    h('div.section-title', '警報'),
+    row('thermo', 'GPU 溫度警報', tempSeg, '超過門檻時面板會提醒（需要有 GPU 溫度來源）'),
+    h('div.section-title', '手機遙控'),
+    row('switchTo', '遙控開關', remoteCtl, '同一個 Wi-Fi 的手機/平板打開網址，就能控制播放、音量、截圖、鎖定'),
     h('div.section-title', '寵物'),
     row('paw', '名字', petName),
     h('div.about', h('span', 'Jelly Panel'), version),

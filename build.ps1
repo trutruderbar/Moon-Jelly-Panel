@@ -34,6 +34,8 @@ $refs = @(
     (Join-Path $wm 'Windows.Foundation.winmd'),
     (Join-Path $wm 'Windows.Media.winmd'),
     (Join-Path $wm 'Windows.Storage.winmd'),
+    (Join-Path $wm 'Windows.Graphics.winmd'),
+    (Join-Path $wm 'Windows.Globalization.winmd'),
     (Join-Path $gac 'System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll'),
     (Join-Path $gac 'System.Runtime.InteropServices.WindowsRuntime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.InteropServices.WindowsRuntime.dll')
 )

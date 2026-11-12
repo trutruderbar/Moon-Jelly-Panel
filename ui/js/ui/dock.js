@@ -7,7 +7,6 @@ import { live } from '../core/live.js';
 import * as bridge from '../core/bridge.js';
 import { SoftBody, paintJelly } from '../fx/softbody.js';
 import { cssVar } from '../core/util.js';
-
 export const PAGES = [
   ['home', 'home', '首頁'],
   ['monitor', 'pulse', '監控'],
@@ -15,6 +14,8 @@ export const PAGES = [
   ['youtube', 'globe', '瀏覽器'],
   ['photos', 'photo', '相簿'],
   ['draw', 'brush', '塗鴉'],
+  ['sound', 'wave', '音效'],
+  ['tools', 'paste', '工具'],
   ['control', 'sliders', '控制'],
   ['deck', 'grid', '快捷鍵'],
   ['play', 'gamepad', '遊樂場'],

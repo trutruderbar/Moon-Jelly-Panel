@@ -211,6 +211,32 @@ namespace JellyPanel
             Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
         }
 
+        /// <summary>把目前的前景視窗搬到另一個螢幕（to: "primary" 或 "touch"），最大化狀態會保留。</summary>
+        public static bool MoveForegroundWindow(string to, string touchDevice)
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            string want = to == "touch" ? touchDevice : null;
+            foreach (var s in Screen.AllScreens)
+            {
+                bool match = to == "touch" ? s.DeviceName == touchDevice : (s.Primary && (want == null || s.DeviceName != touchDevice));
+                if (!match) continue;
+                bool zoomed = Native.IsZoomed(fg);
+                if (zoomed) Native.ShowWindow(fg, Native.SW_RESTORE);
+                var wa = s.WorkingArea;
+                var r = new Native.RECT();
+                if (Native.GetWindowRect(fg, out r))
+                {
+                    int w = Math.Min(r.Right - r.Left, wa.Width), h = Math.Min(r.Bottom - r.Top, wa.Height);
+                    Native.SetWindowPos(fg, IntPtr.Zero, wa.X + (wa.Width - w) / 2, wa.Y + Math.Max(0, (wa.Height - h) / 3), w, h, 0x0004 | 0x0014); // NOZORDER | NOACTIVATE|NOOWNERZORDER
+                }
+                if (zoomed) Native.ShowWindow(fg, Native.SW_MAXIMIZE);
+                Native.SetForegroundWindow(fg);
+                return true;
+            }
+            return false;
+        }
+
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         public static bool GetAutostart()

@@ -251,6 +251,88 @@ namespace JellyPanel
                 case "draw.save":
                     return Task.Run(() => (object)DoodleStore.Save(Json.Str(a, "data")));
 
+                // ---------------------------------------------------------- game mode + sleep timer (A1/A6)
+                case "game.get":
+                    return Task.FromResult<object>(GameMode.Info());
+                case "game.set":
+                    return Task.FromResult<object>(GameMode.Set(a));
+                case "sleep.set":
+                    return Task.FromResult<object>(GameMode.SetSleep((int)Json.Num(a, "min", 0)));
+
+                // ---------------------------------------------------------- steam (A4)
+                case "steam.list":
+                    return Task.Run(() => (object)Steam.List());
+                case "steam.launch":
+                    return Task.FromResult<object>(Steam.Launch(Json.Str(a, "appid")));
+
+                // ---------------------------------------------------------- soundboard (A3)
+                case "sounds.list":
+                    return Task.Run(() => (object)Sounds.List());
+                case "sounds.play":
+                    Sounds.Play(Json.Str(a, "file"));
+                    return Done;
+                case "sounds.open":
+                    Sounds.OpenFolder();
+                    return Done;
+
+                // ---------------------------------------------------------- clipboard (B1) + OCR (B3) + capture (B2)
+                case "clip.list":
+                    return Task.FromResult<object>(Clip.List());
+                case "clip.add":
+                    {
+                        var t = Json.Str(a, "text");
+                        if (!string.IsNullOrEmpty(t)) Clip.AddText(t);
+                        return Done;
+                    }
+                case "clip.paste":
+                    {
+                        int i = (int)Json.Num(a, "i", -1);
+                        bool ok = Clip.Put(i);
+                        if (ok) { FocusExternalForKeys(); SystemControl.SendCombo(new object[] { "ctrl", "V" }); }
+                        return Task.FromResult<object>(ok);
+                    }
+                case "screen.capture":
+                    return Task.Run(() => (object)Convert.ToBase64String(ScreenCap.Shot(TargetScreen().Bounds)));
+                case "ocr.text":
+                    {
+                        var data = Json.Str(a, "data");
+                        return Task.Run(async () =>
+                        {
+                            try { return (object)(await ScreenCap.Ocr(Convert.FromBase64String(data))) ?? ""; }
+                            catch (Exception ex) { throw new InvalidOperationException("OCR 失敗：" + ex.Message); }
+                        });
+                    }
+
+                // ---------------------------------------------------------- usage (A7) / win move (B7) / remote (C5) / weather (C3)
+                case "usage.today":
+                    return Task.Run(() => (object)sys.UsageToday());
+                case "win.move":
+                    return Task.FromResult<object>((object)SystemControl.MoveForegroundWindow(Json.Str(a, "to", "primary"), touchScreen));
+                case "remote.get":
+                    return Task.FromResult<object>(Remote.Get());
+                case "remote.set":
+                    return Task.FromResult<object>(Remote.Set(a));
+                case "net.get":
+                    {
+                        var url = Json.Str(a, "url", "");
+                        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                            return Task.FromResult<object>(null);
+                        return Task.Run(() =>
+                        {
+                            try
+                            {
+                                var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                                req.Timeout = 8000;
+                                req.ReadWriteTimeout = 8000;
+                                req.UserAgent = "JellyPanel/1.3";
+                                using (var res = req.GetResponse())
+                                using (var sr = new StreamReader(res.GetResponseStream(), System.Text.Encoding.UTF8))
+                                    return (object)sr.ReadToEnd();
+                            }
+                            catch (Exception ex) { Log.Error("net.get", ex); return null; }
+                        });
+                    }
+
                 // ---------------------------------------------------------- photo album (project folder)
                 case "photos.list":
                     {
@@ -281,6 +363,17 @@ namespace JellyPanel
                     {
                         var paths = Json.List(a, "paths").Select(x => Convert.ToString(x)).ToList();
                         return Task.Run(() => (object)album.AddPaths(paths));
+                    }
+                case "photos.linkPath":
+                    {
+                        // "captures" = Xbox Game Bar 的擷取資料夾（截圖/錄影會出現在相簿）
+                        var which = Json.Str(a, "path", "");
+                        string p = which == "captures"
+                            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Captures")
+                            : which;
+                        try { if (!string.IsNullOrEmpty(p)) Directory.CreateDirectory(p); } catch { }
+                        if (string.IsNullOrEmpty(p) || !Directory.Exists(p)) return Task.FromResult<object>(0);
+                        return Task.Run(() => (object)album.AddPaths(new[] { p }));
                     }
                 case "photos.open":
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + album.Root + "\"") { UseShellExecute = true });

@@ -54,6 +54,77 @@ namespace JellyPanel
 
         public void Stop() { running = false; }
 
+        // ------------------------------------------------------------------ foreground usage (A7)
+
+        readonly Dictionary<string, double> fgUsage = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> fgPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        DateTime fgDay = DateTime.Today;
+        string fgLast;
+        DateTime fgSince = DateTime.UtcNow;
+
+        /// <summary>每一秒記一次前景視窗屬於哪個程式；按天統計，排除自己與桌面。</summary>
+        void TrackForeground()
+        {
+            try
+            {
+                if (DateTime.Today != fgDay)
+                {
+                    lock (fgUsage) fgUsage.Clear();
+                    fgDay = DateTime.Today;
+                }
+                string img = null, path = null;
+                var fg = Native.GetForegroundWindow();
+                if (fg != IntPtr.Zero)
+                {
+                    int pid;
+                    Native.GetWindowThreadProcessId(fg, out pid);
+                    if (pid > 4 && !ProcInfo.IsOwn(pid))
+                    {
+                        path = ProcInfo.PathOf(pid);
+                        if (!string.IsNullOrEmpty(path))
+                        {
+                            img = Path.GetFileName(path);
+                            if (string.Equals(img, "explorer.exe", StringComparison.OrdinalIgnoreCase)) { img = null; path = null; }
+                        }
+                    }
+                }
+                var now = DateTime.UtcNow;
+                if (!string.IsNullOrEmpty(fgLast))
+                {
+                    var secs = (now - fgSince).TotalSeconds;
+                    if (secs > 0 && secs < 10)
+                    {
+                        double v;
+                        lock (fgUsage)
+                        {
+                            fgUsage.TryGetValue(fgLast, out v);
+                            fgUsage[fgLast] = v + secs;
+                        }
+                    }
+                }
+                fgLast = img;
+                fgSince = now;
+                if (img != null)
+                    lock (fgPaths)
+                        if (!fgPaths.ContainsKey(img)) fgPaths[img] = path;
+            }
+            catch { }
+        }
+
+        /// <summary>今日前景使用時間，最長的在前（分鐘）。</summary>
+        public List<object> UsageToday()
+        {
+            lock (fgUsage)
+            {
+                return fgUsage.OrderByDescending(x => x.Value).Take(8)
+                    .Select(x => (object)new Dictionary<string, object>
+                    {
+                        { "name", Path.GetFileNameWithoutExtension(x.Key) },
+                        { "mins", (int)Math.Round(x.Value / 60) }
+                    }).ToList();
+            }
+        }
+
         public Dictionary<string, object> GetStatic()
         {
             staticReady.WaitOne(8000);
@@ -76,6 +147,7 @@ namespace JellyPanel
                     var stats = Collect(tick);
                     if (OnStats != null) OnStats(stats);
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
+                    TrackForeground();
                 }
                 catch (Exception ex) { Log.Error("sysmon", ex); }
                 tick++;

@@ -19,13 +19,21 @@ namespace JellyPanel
         public const int WM_SYSCOMMAND = 0x0112;
         public const int WM_CLOSE = 0x0010;
         public const int WM_DISPLAYCHANGE = 0x007E;
+        public const int WM_CLIPBOARDUPDATE = 0x031D;
         public const int SC_MONITORPOWER = 0xF170;
         public const int SW_RESTORE = 9;
         public const int SW_SHOW = 5;
+        public const int SW_MAXIMIZE = 3;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wp, IntPtr lp);
+        [DllImport("user32.dll")] public static extern bool AddClipboardFormatListener(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+        [StructLayout(LayoutKind.Sequential)] public struct SWP { public uint flags; }
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int w, int h, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int idx);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int idx, IntPtr val);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -95,6 +103,7 @@ namespace JellyPanel
         [DllImport("user32.dll")] public static extern bool ExitWindowsEx(uint flags, uint reason);
         [DllImport("powrprof.dll")] public static extern bool SetSuspendState(bool hibernate, bool force, bool disableWake);
         [DllImport("powrprof.dll")] public static extern uint PowerGetEffectiveOverlayScheme(out Guid g);
+        [DllImport("powrprof.dll")] public static extern uint PowerReadActiveScheme(IntPtr root, out Guid scheme);
         [DllImport("powrprof.dll")] public static extern uint PowerSetActiveOverlayScheme(Guid g);
         [DllImport("powrprof.dll")] public static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr guid);
         [DllImport("powrprof.dll")] public static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);

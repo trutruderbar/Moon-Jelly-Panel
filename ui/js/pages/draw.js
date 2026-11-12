@@ -280,6 +280,27 @@ function buildToolbar(el) {
 
   undoBtn = toolBtn('undo', 'undo', '復原', undo);
   redoBtn = toolBtn('redo', 'redo', '重做', redo);
+  const capBtn = toolBtn('cap', 'crop', '匯入螢幕截圖', async () => {
+    sfx.tap();
+    toast('正在擷取畫面…', 'info');
+    try {
+      const png = await bridge.call('screen.capture');
+      const img = new Image();
+      img.onload = () => {
+        pushUndo();
+        blank();
+        // 等比縮放到畫布內並置中
+        const k = Math.min(canvas.width / img.width, canvas.height / img.height, 1);
+        const w = img.width * k, hh = img.height * k;
+        ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - hh) / 2, w, hh);
+        markDirty();
+        sfx.success();
+        toast('截圖已匯入，可以開始畫了', 'check');
+      };
+      img.onerror = () => toast('截圖匯入失敗', 'xCircle');
+      img.src = 'data:image/png;base64,' + png;
+    } catch { toast('截圖失敗', 'xCircle'); }
+  });
   const clearBtn = toolBtn('clear', 'trash', '清除畫布', async () => {
     const ok = await confirmSheet({ title: '清除畫布？', text: '目前的畫作會被清掉。想保留的話，先按「存檔」。', ok: '清除', danger: true });
     if (!ok) return;
@@ -303,7 +324,7 @@ function buildToolbar(el) {
     });
   });
 
-  el.append(tools, swatches, sizeSlider, h('span.sp'), undoBtn, redoBtn, clearBtn, saveBtn);
+  el.append(tools, swatches, sizeSlider, h('span.sp'), undoBtn, redoBtn, capBtn, clearBtn, saveBtn);
   syncBtns();
   popIn(el, 60);
 }

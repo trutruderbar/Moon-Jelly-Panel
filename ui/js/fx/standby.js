@@ -20,6 +20,7 @@ export function initStandby() {
   setInterval(() => {
     const min = store.get('standby.min');
     if (!min || overlay || document.hidden) return;
+    if (live.gameOn) return; // 遊戲模式時不休眠待機
     if (performance.now() - lastActivity < min * 60000) return;
     const s = live.session();
     if (currentPage() === 'youtube' && s && s.status === 'playing' && s.app === 'YouTube') return;

@@ -51,10 +51,10 @@ function more() {
 
 // ---------------------------------------------------------------- adding
 
-async function addVia(cmd) {
+async function addVia(cmd, arg) {
   sfx.tap();
   let n = 0;
-  try { n = await bridge.call(cmd); } catch { n = 0; }
+  try { n = await bridge.call(cmd, arg ? { path: arg } : {}); } catch { n = 0; }
   if (n > 0) { toast(`已連結 ${n} 個項目到相簿`, 'link'); sfx.success(); load(true); }
 }
 
@@ -62,6 +62,7 @@ function addButtons() {
   return h('div.ph-add-row',
     h('button.ph-add', { onclick: () => addVia('photos.addFiles') }, h('span.pa-ic', { html: icon('photo') }), h('b', '加入照片')),
     h('button.ph-add', { onclick: () => addVia('photos.addFolder') }, h('span.pa-ic', { html: icon('folder') }), h('b', '加入資料夾')),
+    h('button.ph-add', { onclick: () => addVia('photos.linkPath', 'captures') }, h('span.pa-ic', { html: icon('crop') }), h('b', '遊戲擷取')),
     h('button.ph-add', { onclick: () => { sfx.tap(); bridge.send('photos.open'); } }, h('span.pa-ic', { html: icon('external') }), h('b', '開啟相簿資料夾')));
 }
 
