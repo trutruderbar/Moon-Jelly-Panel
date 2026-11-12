@@ -59,9 +59,11 @@ export function createSlideshow(container, { files, base, interval = 8, shuffle 
 
   return {
     start(fileIndex) {
+      // Rotate so the tapped photo plays first and the rest keeps its running order.
+      // (Splicing it to the front made "next" always jump to the album's first photo.)
       if (fileIndex != null) {
         const at = order.indexOf(fileIndex);
-        if (at >= 0) { order.splice(at, 1); order.unshift(fileIndex); }
+        if (at > 0) order = order.slice(at).concat(order.slice(0, at));
       }
       pos = -1;
       step(1);
