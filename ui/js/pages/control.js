@@ -412,13 +412,13 @@ function toolsPane() {
   const FUNC = [['√', 'sqrt'], ['x²', 'sqr'], ['1/x', 'inv'], ['±', 'neg'], ['M+', 'm+'], ['MR', 'mr'], ['M−', 'm-'], ['MC', 'mc']];
   const funcRow = h('div.calc-func');
   for (const [label, k] of FUNC) {
-    const b = h('button.calc-key.fn', label);
+    const b = h('button.calc-key.fn', h('span', label));
     b.addEventListener('click', () => { sfx.tick(); fn(k); });
     funcRow.appendChild(b);
   }
   const B1 = [['C', 'c'], ['(', '('], [')', ')'], ['÷', '/'], ['7', '7'], ['8', '8'], ['9', '9'], ['×', '*'], ['4', '4'], ['5', '5'], ['6', '6'], ['−', '-'], ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+'], ['0', '0'], ['.', '.'], ['⌫', 'B'], ['=', '=']];
   for (const [label, val] of B1) {
-    const b = h('button.calc-key' + (label === '=' ? '.eq' : ''), label);
+    const b = h('button.calc-key' + (label === '=' ? '.eq' : ''), h('span', label));
     b.addEventListener('click', () => { sfx.tick(); push(val); });
     grid.appendChild(b);
   }

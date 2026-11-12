@@ -343,7 +343,8 @@
 .calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .calc-key {
   height: 52px; border-radius: 14px; border: 0; cursor: pointer; font: inherit; font-size: 18px; font-weight: 700; color: var(--ink);
-  background: var(--track); transition: transform .1s;
+  background: var(--track); transition: transform .1s; text-align: center;
+  display: inline-grid; place-items: center; line-height: 1;
 }
 .calc-key:active { transform: scale(.94); }
 .calc-key.eq { background: linear-gradient(160deg, var(--accent), var(--accent-2)); color: var(--accent-ink); }

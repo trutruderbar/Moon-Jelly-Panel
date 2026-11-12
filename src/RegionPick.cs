@@ -15,7 +15,7 @@ namespace JellyPanel
     {
         readonly TaskCompletionSource<Rectangle?> done = new TaskCompletionSource<Rectangle?>();
         readonly Rectangle virtualScreen = SystemInformation.VirtualScreen;
-        readonly SolidBrush dim = new SolidBrush(Color.FromArgb(130, 8, 4, 16));
+        readonly SolidBrush dim = new SolidBrush(Color.FromArgb(45, 8, 4, 16));
         readonly SolidBrush chip = new SolidBrush(Color.FromArgb(230, 20, 8, 34));
         readonly Pen border = new Pen(Color.FromArgb(255, 255, 110, 162), 3F);
         readonly Font textFont = new Font("Segoe UI", 13F, FontStyle.Bold);
@@ -33,6 +33,7 @@ namespace JellyPanel
             ShowInTaskbar = false;
             Cursor = Cursors.Cross;
             BackColor = Color.FromArgb(255, 10, 5, 18);
+            Opacity = 0.55; // 半透明：底下的畫面要看得到，才知道在框哪裡
             Text = "JellyPanel RegionPick";
             cancel = new Button
             {

@@ -323,12 +323,13 @@ export function holdButton({ label, ic, color = 'var(--bad)', ms = 1000, onConfi
 
 /** A small sleepy jelly face for empty states. */
 export function emptyState(text, mood = 'sleepy') {
+  const gid = 'emg' + Math.random().toString(36).slice(2, 8); // 每個實例唯一漸層 ID：多頁面同時掛載時 url(#id) 才不會互相污染
   const eyes = mood === 'sad'
     ? '<path d="M30 44q6-5 12 0M58 44q6-5 12 0" stroke="#4a2840" stroke-width="4" fill="none" stroke-linecap="round"/>'
     : '<path d="M30 46q6 4 12 0M58 46q6 4 12 0" stroke="#4a2840" stroke-width="4" fill="none" stroke-linecap="round"/>';
   const face = h('div.em-face', {
-    html: `<svg viewBox="0 0 100 86"><defs><linearGradient id="emg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent-2)"/></linearGradient></defs>
-      <path d="M8 72C5 40 22 10 50 10s45 30 42 62c-1 9-18 11-42 11S9 81 8 72z" fill="url(#emg)" opacity=".9"/>
+    html: `<svg viewBox="0 0 100 86"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent-2)"/></linearGradient></defs>
+      <path d="M8 72C5 40 22 10 50 10s45 30 42 62c-1 9-18 11-42 11S9 81 8 72z" fill="url(#${gid})" opacity=".9"/>
       <ellipse cx="34" cy="26" rx="12" ry="7" fill="#fff" opacity=".55"/>${eyes}
       <path d="M44 60q6 4 12 0" stroke="#4a2840" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`,
   });
