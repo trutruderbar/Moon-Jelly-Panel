@@ -123,7 +123,8 @@ export default {
     onSwipe(wrap, { left: () => move('left'), right: () => move('right'), up: () => move('up'), down: () => move('down') }, 30);
     const onKey = (e) => {
       const m = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[e.key];
-      if (m && host.isConnected) { e.preventDefault(); move(m); }
+      // Only while the board is actually on screen: the game stays in the DOM when another page is open.
+      if (m && wrap.offsetParent) { e.preventDefault(); move(m); }
     };
     document.addEventListener('keydown', onKey);
     reset();
