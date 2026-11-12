@@ -350,6 +350,9 @@ namespace JellyPanel
                         else r = TargetScreen().Bounds;
                         return Task.Run(() => (object)Convert.ToBase64String(ScreenCap.Shot(r)));
                     }
+                case "ocr.pick":
+                    BeginInvoke(new Action(ShowRegionPick));
+                    return Done;
                 case "ocr.text":
                     {
                         var data = Json.Str(a, "data");

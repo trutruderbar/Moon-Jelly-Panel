@@ -144,6 +144,36 @@ namespace JellyPanel
             base.OnFormClosing(e);
         }
 
+        /// <summary>B3：跨螢幕框選 → 截圖 → OCR → 文字進剪貼簿。透過事件「ocr」回報結果。</summary>
+        async void ShowRegionPick()
+        {
+            try
+            {
+                Rectangle? sel;
+                using (var pick = new RegionPick())
+                {
+                    pick.Show(this);
+                    sel = await pick.PickTask;
+                }
+                if (sel == null) { PostEvent("ocr", new Dictionary<string, object> { { "ok", false }, { "canceled", true } }); return; }
+                await Task.Delay(350); // 等遮罩完全從畫面消失
+                var png = ScreenCap.Shot(sel.Value);
+                var text = await ScreenCap.Ocr(png);
+                if (string.IsNullOrEmpty(text))
+                {
+                    PostEvent("ocr", new Dictionary<string, object> { { "ok", false }, { "msg", "框選的範圍裡沒有找到文字" } });
+                    return;
+                }
+                Clip.AddText(text);
+                PostEvent("ocr", new Dictionary<string, object> { { "ok", true }, { "text", text }, { "n", text.Length } });
+            }
+            catch (Exception ex)
+            {
+                Log.Error("ocr-pick", ex);
+                PostEvent("ocr", new Dictionary<string, object> { { "ok", false }, { "msg", ex.Message } });
+            }
+        }
+
         /// <summary>手機遙控的白名單命令：丟回 UI 執行緒後與面板共用同一套後端。</summary>
         void RemoteExec(string cmd, string arg)
         {

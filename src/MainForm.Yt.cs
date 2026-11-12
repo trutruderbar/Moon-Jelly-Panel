@@ -13,7 +13,7 @@ namespace JellyPanel
     {
         // ------------------------------------------------------------------ embedded YouTube
 
-        const string YtHome = "https://m.youtube.com/";
+        const string YtHome = "https://www.google.com/";
         const string YtScript = @"(() => {
   const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
   const isText = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);

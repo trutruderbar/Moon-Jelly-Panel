@@ -31,9 +31,13 @@ export function initDock({ onSettings }) {
   // Dock buttons react on pointer events (onTap) instead of click: touch sometimes swallows the
   // synthesized click here, while the page buttons keep their normal click handling.
   const tapSfx = () => { try { sfx.tap(); } catch { /* audio unavailable */ } };
+  // 觸控診斷：記錄 dock 區域收到的指事件座標（定位「觸控沒反應」的原因用）
+  rail.addEventListener('pointerdown', (e) => {
+    try { bridge.send('app.log', { msg: 'dock-down x=' + Math.round(e.clientX) + ' y=' + Math.round(e.clientY) + ' type=' + (e.pointerType || '?') }); } catch { }
+  }, true);
   for (const [id, ic, label] of PAGES) {
     const b = h('button.dock-item', { dataset: { page: id }, title: label, html: icon(ic) });
-    onTap(b, () => { tapSfx(); go(id); });
+    onTap(b, () => { tapSfx(); try { bridge.send('app.log', { msg: 'dock-go ' + id }); } catch { } go(id); });
     rail.appendChild(b);
     items[id] = b;
   }

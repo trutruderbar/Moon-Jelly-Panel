@@ -123,6 +123,11 @@ async function boot() {
   go('home');
 
   for (const k of ['theme', 'accent', 'motion', 'calm', 'sound', 'soundVol']) store.on(k, applyTheme);
+  bridge.on('ocr', (d) => {
+    if (!d) return;
+    if (d.ok) { sfx.success(); toast('已擷取 ' + (d.n || 0) + ' 個字到剪貼簿', 'check'); }
+    else if (d.msg) toast(d.msg, 'xCircle');
+  });
   bridge.send('game.auto', { on: store.get('game.auto') ?? true }); // F1 自動遊戲模式開關（預設開）
   // C2/F8 系統警報：GPU 溫度、記憶體、系統碟空間超過門檻就提醒（10 分鐘冷卻，store 可調，0 = 關）。
   const alertAt = {};

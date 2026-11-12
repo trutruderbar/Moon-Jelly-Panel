@@ -343,57 +343,11 @@ function toolsPane() {
     if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆'));
   };
 
-  // ---- 框選擷取：全螢幕遮罩上拖拉範圍，放開後才真正截圖（看得到選了哪裡）
-  const pickRegion = () => new Promise((resolve) => {
-    const ov = h('div.pick-overlay');
-    const box = h('div.pick-rect.hidden');
-    const hint = h('div.pick-hint', '拖曳選取要辨識的範圍，放開後擷取');
-    const cancel = h('button.pick-cancel', '取消');
-    ov.append(hint, box, cancel);
-    let sx = 0, sy = 0, drag = false;
-    const move = (e) => {
-      box.style.left = Math.min(sx, e.clientX) + 'px';
-      box.style.top = Math.min(sy, e.clientY) + 'px';
-      box.style.width = Math.abs(e.clientX - sx) + 'px';
-      box.style.height = Math.abs(e.clientY - sy) + 'px';
-      box.classList.remove('hidden');
-    };
-    ov.addEventListener('pointerdown', (e) => {
-      if (e.target === cancel) return;
-      try { ov.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-      drag = true; sx = e.clientX; sy = e.clientY;
-      hint.style.display = 'none';
-      move(e);
-    });
-    ov.addEventListener('pointermove', (e) => { if (drag) move(e); });
-    const done = (e) => {
-      if (!drag) return;
-      drag = false;
-      const r = { x: Math.min(sx, e.clientX), y: Math.min(sy, e.clientY), w: Math.abs(e.clientX - sx), h: Math.abs(e.clientY - sy) };
-      ov.remove();
-      resolve(r.w > 12 && r.h > 12 ? r : null);
-    };
-    ov.addEventListener('pointerup', done);
-    ov.addEventListener('pointercancel', () => { ov.remove(); resolve(null); });
-    cancel.addEventListener('click', () => { ov.remove(); resolve(null); });
-    document.body.appendChild(ov);
-  });
-
-  const ocr = async () => {
+  // ---- 框選擷取：交給原生遮罩（涵蓋所有螢幕、不搶焦點），結果透過「ocr」事件回來
+  const ocr = () => {
     sfx.tap();
-    const r = await pickRegion();
-    if (!r) return;
-    await new Promise((res) => setTimeout(res, 400)); // 等遮罩完全消失才截圖
-    toast('正在辨識文字…', 'info');
-    try {
-      const png = await bridge.call('screen.capture', { x: r.x, y: r.y, w: r.w, h: r.h });
-      const text = await bridge.call('ocr.text', { data: png });
-      if (!text) { toast('框選的範圍裡沒有找到文字', 'info'); return; }
-      await bridge.call('clip.add', { text });
-      sfx.success();
-      toast('已擷取 ' + text.length + ' 個字', 'check');
-      load();
-    } catch (e) { toast(e.message || '擷取失敗', 'xCircle'); }
+    toast('在螢幕上拖曳選取範圍', 'crop');
+    bridge.send('ocr.pick');
   };
 
   const clearBtn = h('button.chip', h('span', { html: icon('trash') }), '清空');
@@ -477,6 +431,7 @@ function toolsPane() {
     h('div.tools-right',
       h('div.card.calc-card', h('div.card-title', h('span', { html: icon('calc') }), h('span', '計算機'), h('span.sp'), h('span.sub', '點結果複製')), hist, disp, funcRow, grid)));
   load();
+  bridge.on('ocr', () => load()); // 框選擷取完成後重新整理清單
   el.refresh = load;
   return el;
 }
