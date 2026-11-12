@@ -317,6 +317,9 @@ namespace JellyPanel
                         var url = Json.Str(a, "url", "");
                         if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                             return Task.FromResult<object>(null);
+                        // .NET Framework 預設不通中 TLS 1.2，現代網站（ipapi.co、open-meteo）都需要它。
+                        // Tls12 = 3072：以數值寫死，因為建置用的 csc 參考程式集沒有這個列舉成員。
+                        try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
                         return Task.Run(() =>
                         {
                             try

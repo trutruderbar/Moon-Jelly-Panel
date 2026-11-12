@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace JellyPanel
+{
+    sealed partial class MainForm
+    {
+        // ------------------------------------------------------------------ embedded YouTube
+
+        const string YtHome = "https://m.youtube.com/";
+        const string YtScript = @"(() => {
+  const post = m => { try { chrome.webview.postMessage(m); } catch (e) {} };
+  const isText = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+  document.addEventListener('focusin', e => { if (isText(e.target)) post('focus'); }, true);
+  document.addEventListener('focusout', e => { if (isText(e.target)) post('blur'); }, true);
+  let last = 0;
+  document.addEventListener('pointerdown', () => { const n = Date.now(); if (n - last > 1500) { last = n; post('touch'); } }, true);
+  // The mobile site pauses as soon as it is hidden, and the panel hides it whenever another page is open.
+  const real = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+  const hidden = () => !!(real && real.get && real.get.call(document));
+  for (const [k, v] of [['hidden', false], ['webkitHidden', false], ['visibilityState', 'visible'], ['webkitVisibilityState', 'visible']])
+    try { Object.defineProperty(Document.prototype, k, { configurable: true, enumerable: true, get: () => v }); } catch (e) {}
+  for (const t of ['visibilitychange', 'webkitvisibilitychange']) window.addEventListener(t, e => e.stopImmediatePropagation(), true);
+  // Listening in the background for a long time: stay 'active' so playback is not stopped to ask whether anyone is still there.
+  setInterval(() => {
+    const v = document.querySelector('video');
+    if (!hidden() || !v || v.paused) return;
+    for (const t of ['keydown', 'keyup']) document.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: 'Alt', code: 'AltLeft', keyCode: 18 }));
+  }, 60000);
+})();";
+
+        async Task EnsureYt()
+        {
+            if (yt != null) return;
+            MediaService.OwnWebMedia = true;
+            // A second, hidden WebView2 otherwise takes part in touch routing (WebView2 issue #5371:
+            // WM_POINTER goes to the wrong instance), so it stays disabled whenever it is not on screen.
+            yt = new WebView2 { Visible = false, Enabled = false, DefaultBackgroundColor = Color.FromArgb(15, 15, 18) };
+            Controls.Add(yt);
+            yt.BringToFront();
+            await yt.EnsureCoreWebView2Async(env);
+            var c = yt.CoreWebView2;
+            var s = c.Settings;
+            var major = (env.BrowserVersionString ?? "150").Split('.')[0];
+            s.UserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Mobile Safari/537.36";
+            s.AreDefaultContextMenusEnabled = false;
+            s.AreDevToolsEnabled = false;
+            s.IsStatusBarEnabled = false;
+            s.IsZoomControlEnabled = false;
+            s.IsSwipeNavigationEnabled = true;
+            c.NewWindowRequested += (o, a) =>
+            {
+                a.Handled = true;
+                // The panel is the browser: a pop-up or target=_blank just navigates this view.
+                Uri u;
+                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) c.Navigate(a.Uri);
+                else OpenExternal(a.Uri);
+            };
+            c.HistoryChanged += (o, a) => PostYtState();
+            c.DocumentTitleChanged += (o, a) => PostYtState();
+            c.NavigationStarting += (o, a) => { ytLoading = true; PostYtState(); };
+            c.NavigationCompleted += (o, a) => { ytLoading = false; PostYtState(); };
+            c.ContainsFullScreenElementChanged += (o, a) => { ytFull = c.ContainsFullScreenElement; LayoutYt(); PostYtState(); };
+            c.WebMessageReceived += (o, a) =>
+            {
+                string m;
+                try { m = a.TryGetWebMessageAsString(); } catch { return; }
+                if (m == "focus") SetInputMode(true);
+                else if (m == "blur") SetInputMode(false);
+                else if (m == "touch") PostEvent("activity", null);
+            };
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript);
+            c.Navigate(YtHome);
+        }
+
+        void PostYtState()
+        {
+            if (yt == null || yt.CoreWebView2 == null) return;
+            var c = yt.CoreWebView2;
+            PostEvent("yt", new Dictionary<string, object>
+            {
+                { "canBack", c.CanGoBack }, { "canForward", c.CanGoForward }, { "url", c.Source },
+                { "title", c.DocumentTitle }, { "loading", ytLoading }, { "full", ytFull }
+            });
+        }
+
+        int ytRadius;
+        System.Windows.Forms.Timer ytNap;
+
+        void LayoutYt()
+        {
+            if (yt == null) return;
+            bool show = ytFull || (ytWanted && ytRect.Width >= 8 && ytRect.Height >= 8);
+            if (!show)
+            {
+                // Only hidden: whatever is playing keeps playing while another page is open.
+                // Disabled too: a hidden-but-enabled second WebView2 breaks touch on the panel (WebView2 #5371).
+                if (yt.Enabled) yt.Enabled = false;
+                if (yt.Visible) { yt.Visible = false; NapYtLater(); }
+                return;
+            }
+            if (ytNap != null) ytNap.Stop();
+            ResumeYt();
+            yt.Enabled = true;
+            if (ytFull)
+            {
+                yt.Bounds = ClientRectangle;
+                yt.Region = null;
+            }
+            else
+            {
+                yt.Bounds = new Rectangle(web.Left + ytRect.X, web.Top + ytRect.Y, ytRect.Width, ytRect.Height);
+                yt.Region = ytRadius > 0 ? RoundedRegion(ytRect.Width, ytRect.Height, ytRadius) : null;
+            }
+            yt.Visible = true;
+            yt.BringToFront();
+        }
+
+        /// <summary>
+        /// A hidden YouTube page is frozen (no CPU at all) only after a minute with nothing loaded:
+        /// no sound and no paused video that the now-playing card or media keys could resume.
+        /// </summary>
+        void NapYtLater()
+        {
+            if (ytNap == null)
+            {
+                ytNap = new System.Windows.Forms.Timer { Interval = 60000 };
+                ytNap.Tick += (s, e) => NapYtNow();
+            }
+            ytNap.Stop();
+            ytNap.Start();
+        }
+
+        void NapYtNow()
+        {
+            var c = yt == null ? null : yt.CoreWebView2;
+            if (c == null || yt.Visible || c.IsSuspended) { ytNap.Stop(); return; }
+            if (c.IsDocumentPlayingAudio || (media != null && media.HasOwnSession())) return; // look again next minute
+            ytNap.Stop();
+            try { c.TrySuspendAsync(); } catch (Exception ex) { Log.Error("yt-suspend", ex); }
+        }
+
+        void ResumeYt()
+        {
+            var c = yt == null ? null : yt.CoreWebView2;
+            if (c == null) return;
+            try { if (c.IsSuspended) c.Resume(); } catch (Exception ex) { Log.Error("yt-resume", ex); }
+        }
+
+        /// <summary>A media command may be meant for the hidden YouTube page: make sure it is awake to hear it.</summary>
+        void WakeYt()
+        {
+            if (yt == null || yt.CoreWebView2 == null || !yt.CoreWebView2.IsSuspended) return;
+            ResumeYt();
+            if (!yt.Visible) NapYtLater();
+        }
+
+        static Region RoundedRegion(int w, int h, int r)
+        {
+            int d = Math.Min(r * 2, Math.Min(w, h));
+            using (var p = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                p.AddArc(0, 0, d, d, 180, 90);
+                p.AddArc(w - d, 0, d, d, 270, 90);
+                p.AddArc(w - d, h - d, d, d, 0, 90);
+                p.AddArc(0, h - d, d, d, 90, 90);
+                p.CloseFigure();
+                return new Region(p);
+            }
+        }
+    }
+}
