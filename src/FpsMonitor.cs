@@ -90,6 +90,7 @@ namespace JellyPanel
                 Marshal.Release(ctx);
                 if (hr < 0) Marshal.ThrowExceptionForHR(hr);
                 device = (IDirect3DDevice)Marshal.GetObjectForIUnknown(inspectable);
+                Marshal.Release(inspectable); // GetObjectForIUnknown 已加了自己的參考，原始指標這裡釋放
 
                 var interop = CaptureInterop();
                 Guid iidItem = typeof(GraphicsCaptureItem).GUID;

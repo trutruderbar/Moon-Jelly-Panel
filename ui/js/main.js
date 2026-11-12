@@ -142,7 +142,7 @@ async function boot() {
     const diskTh = Number(store.get('alert.diskGB') ?? 10);
     if (diskTh > 0 && s.disks) {
       for (const d of s.disks) {
-        for (const v of (d.vols || [])) {
+        for (const v of (d.volumes || [])) {
           const freeGB = (v.free || 0) / 1073741824;
           if (freeGB < diskTh && alerted('disk' + v.letter, 600000)) toast(`磁碟 ${v.letter} 只剩 ${freeGB.toFixed(1)} GB`, 'disk');
         }
