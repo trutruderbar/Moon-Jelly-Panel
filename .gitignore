@@ -11,3 +11,6 @@ album/
 *.user
 Thumbs.db
 Desktop.ini
+
+# ---- 實機測試截圖（暫存）----
+shots/
