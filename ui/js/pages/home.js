@@ -16,6 +16,7 @@ import { showStandby } from '../fx/standby.js';
 
 const unsubs = [];
 let parts = null;
+let notesFlush = null;
 
 function clockCard() {
   const time = h('div.clock-time.num');
@@ -267,11 +268,9 @@ function notesCard() {
     if (active) tabs.scrollTo({ left: Math.max(0, active.offsetLeft - 8), behavior: 'smooth' });
   };
 
-  /** Notes are saved as a whole; typing debounces, switching and deleting flush right away. */
-  const save = (soon) => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { bridge.call('notes.save', { notes }).catch(() => {}); }, soon ? 900 : 0);
-  };
+  /** Notes are saved as a whole; typing debounces, and switching, deleting, blurring or closing flush right away. */
+  const saveNow = () => { clearTimeout(saveTimer); bridge.send('notes.save', { notes }); };
+  const save = (soon) => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, soon ? 500 : 0); };
 
   const select = (i) => {
     sel = Math.max(0, Math.min(i, notes.length - 1));
@@ -319,6 +318,9 @@ function notesCard() {
     if (active) active.textContent = titleOf(n);
     save(true);
   });
+  area.addEventListener('blur', saveNow);
+  window.addEventListener('beforeunload', saveNow);
+  el.flushNotes = saveNow;
 
   bridge.call('notes.list').then((list) => {
     notes = (list || []).map((n) => ({ id: n.id || Math.random().toString(36).slice(2, 10), text: n.text || '', t: n.t || 0 }));
@@ -328,7 +330,13 @@ function notesCard() {
     sel = idx >= 0 ? idx : 0;
     area.value = notes[sel].text;
     renderTabs();
-  }).catch(() => { /* running outside the host */ });
+  }).catch(() => {
+    // Running outside the host: keep a local note so typing still works.
+    notes = notes.length ? notes : [{ id: 'a' + Date.now().toString(36), text: '', t: Date.now() }];
+    sel = 0;
+    area.value = notes[0].text;
+    renderTabs();
+  });
 
   return el;
 }
@@ -359,7 +367,9 @@ function mount(el) {
   const gpu = cupCard('gpu', 'GPU', 'gpu');
   const ram = cupCard('ram', '記憶體', 'memory');
   const net = netCard();
-  grid.append(clockCard(), musicCard(), volumeCard(), cpu, gpu, ram, net, notesCard(), petCard(), deckCard());
+  const notes = notesCard();
+  notesFlush = notes.flushNotes;
+  grid.append(clockCard(), musicCard(), volumeCard(), cpu, gpu, ram, net, notes, petCard(), deckCard());
   el.appendChild(grid);
   parts = { cpu, gpu, ram, net };
   [...grid.children].forEach((c, i) => popIn(c, i * 45));
@@ -397,5 +407,5 @@ let meterSub = null;
 export default {
   mount,
   show() { meterSub = bridge.subscribe('meters'); },
-  hide() { if (meterSub) { meterSub(); meterSub = null; } },
+  hide() { if (meterSub) { meterSub(); meterSub = null; } if (notesFlush) notesFlush(); },
 };

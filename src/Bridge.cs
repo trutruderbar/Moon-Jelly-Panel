@@ -154,7 +154,7 @@ namespace JellyPanel
                             case "home": c.Navigate(YtHome); break;
                             case "url":
                                 var url = Json.Str(a, "url", "");
-                                if (url.StartsWith("https://")) c.Navigate(url);
+                                if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) c.Navigate(url);
                                 break;
                         }
                         return Done;

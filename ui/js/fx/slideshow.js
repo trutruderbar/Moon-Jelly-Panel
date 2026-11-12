@@ -11,6 +11,7 @@ export function createSlideshow(container, { files, base, interval = 8, shuffle 
   let order = files.map((_, i) => i);
   if (shuffle) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
   let pos = -1, timer = 0, paused = false, current = null, dead = false, token = 0;
+  let misses = 0; // a run of broken images must not spin the viewer at full speed
 
   const show = (p) => {
     const my = ++token;
@@ -22,6 +23,7 @@ export function createSlideshow(container, { files, base, interval = 8, shuffle 
     img.className = 'ss-img ' + fit;
     img.onload = () => {
       if (dead || my !== token) return;
+      misses = 0;
       const slide = h('div.ss-slide', fit === 'contain' ? h('div.ss-back', { style: { backgroundImage: `url("${src}")` } }) : null, img);
       layer.appendChild(slide);
       slide.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1100, easing: 'ease', fill: 'forwards' });
@@ -43,7 +45,7 @@ export function createSlideshow(container, { files, base, interval = 8, shuffle 
       const nf = files[order[(p + 1) % order.length]];
       if (nf) { const pre = new Image(); pre.src = nf.u || photoUrl(base, nf.p); }
     };
-    img.onerror = () => { if (!dead && my === token) setTimeout(() => step(1), 50); };
+    img.onerror = () => { if (!dead && my === token && ++misses < 60) setTimeout(() => step(1), 60); };
     img.src = src;
   };
   const schedule = () => {

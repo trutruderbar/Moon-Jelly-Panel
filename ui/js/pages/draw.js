@@ -142,9 +142,10 @@ function redo() {
 
 function point(e) {
   const r = canvas.getBoundingClientRect();
+  // Clamped to the last pixel: an index of width/height would read past the bitmap in floodFill.
   return {
-    x: Math.round(clamp(e.clientX - r.left, 0, r.width) * canvas.width / Math.max(1, r.width)),
-    y: Math.round(clamp(e.clientY - r.top, 0, r.height) * canvas.height / Math.max(1, r.height)),
+    x: Math.round(Math.min(canvas.width - 1, Math.max(0, (e.clientX - r.left) * canvas.width / Math.max(1, r.width)))),
+    y: Math.round(Math.min(canvas.height - 1, Math.max(0, (e.clientY - r.top) * canvas.height / Math.max(1, r.height)))),
   };
 }
 

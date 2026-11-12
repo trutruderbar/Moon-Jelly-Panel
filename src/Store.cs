@@ -83,14 +83,18 @@ namespace JellyPanel
 
         void Save()
         {
+            // The save timer runs on a thread-pool thread and Flush() calls this from the UI thread:
+            // the whole write stays inside the lock so two saves can never fight over the temp file.
             try
             {
-                string json;
-                lock (gate) json = Json.Serialize(data);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
+                lock (gate)
+                {
+                    var json = Json.Serialize(data);
+                    var tmp = path + ".tmp";
+                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                    if (File.Exists(path)) File.Replace(tmp, path, null);
+                    else File.Move(tmp, path);
+                }
             }
             catch (Exception ex) { Log.Error("store-save", ex); }
         }
