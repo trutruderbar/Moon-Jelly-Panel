@@ -256,6 +256,7 @@ namespace JellyPanel
             try { s.IsNonClientRegionSupportEnabled = true; } catch { }
 
             cw.SetVirtualHostNameToFolderMapping(AppHost, FindUiFolder(), CoreWebView2HostResourceAccessKind.Allow);
+            FreshUiCache(udf); // UI 檔案比快取新時清快取：改版後第一次啟動一定載入最新程式
             cw.AddWebResourceRequestedFilter("https://" + ImgHost + "/*", CoreWebView2WebResourceContext.All);
             cw.WebResourceRequested += OnImageRequest;
             cw.WebMessageReceived += OnWebMessage;
@@ -396,6 +397,27 @@ namespace JellyPanel
                 }
                 catch { deferral.Complete(); }
             });
+        }
+
+        /// <summary>UI 檔案比快取新時清掉快取：改版後第一次啟動一定載入最新程式（平常啟動保留快取）。</summary>
+        static void FreshUiCache(string udf)
+        {
+            try
+            {
+                var stamp = Path.Combine(Log.DataDir, "uistamp.txt");
+                var newest = Directory.GetFiles(FindUiFolder(), "*.*", SearchOption.AllDirectories)
+                    .Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
+                var last = File.Exists(stamp) ? DateTime.Parse(File.ReadAllText(stamp), System.Globalization.CultureInfo.InvariantCulture) : DateTime.MinValue;
+                if (newest > last)
+                {
+                    foreach (var d in new[] { "Cache", "Code Cache" })
+                        try { Directory.Delete(Path.Combine(udf, "EBWebView", "Default", d), true); } catch { }
+                    Log.Info("ui updated — cleared webview cache");
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(stamp));
+                File.WriteAllText(stamp, newest.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) { Log.Error("ui-fresh", ex); }
         }
 
         static string MimeOf(string path)
