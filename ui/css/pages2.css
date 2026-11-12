@@ -301,7 +301,8 @@
 }
 .clip-thumb { width: 74px; height: 44px; object-fit: cover; border-radius: 10px; }
 .clip-meta { flex: none; font-size: 11px; font-weight: 700; color: var(--ink-3); }
-.tools-fill { flex: 1; min-height: 12px; }
+.ctl-tools { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.ctl-tools .clip-list { max-height: 40vh; }
 
 .calc-card { display: flex; flex-direction: column; gap: 12px; padding: 18px; }
 .calc-disp {
@@ -356,8 +357,6 @@
 .sb-fc { display: flex; gap: 18px; justify-content: center; margin-top: 18px; font-size: 15px; font-weight: 700; }
 .sb-fc-day { display: flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 14px; background: rgba(255,255,255,.1); }
 
-.sound-page, .tools-page { display: none; flex-direction: column; gap: 14px; }
-.sound-page.on, .tools-page.on { display: flex; }
 
 /* ================================================================ DRAW */
 

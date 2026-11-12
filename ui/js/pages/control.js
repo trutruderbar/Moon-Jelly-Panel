@@ -1,4 +1,4 @@
-import { h, throttle, clamp } from '../core/util.js';
+import { h, throttle, clamp, onLongPress } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live } from '../core/live.js';
 import { store } from '../core/store.js';
@@ -306,6 +306,93 @@ function powerPane() {
   return el;
 }
 
+// ================================================================ 工具（剪貼簿 / OCR / 計算機）
+
+function toolsPane() {
+  let listEl, calcVal = '0';
+
+  const load = async () => {
+    let items = [];
+    try { items = await bridge.call('clip.list'); } catch { items = []; }
+    listEl.replaceChildren(...items.map((it) => {
+      const row = it.kind === 'img'
+        ? h('button.clip-row' + (it.pin ? '.pinned' : ''), h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t))
+        : h('button.clip-row' + (it.pin ? '.pinned' : ''), h('span.clip-text', it.text || ''), h('span.clip-meta', (it.pin ? '📌 ' : '') + it.t));
+      row.addEventListener('click', async () => {
+        sfx.pop(1.2);
+        squish(row, 0.1);
+        try {
+          const ok = await bridge.call('clip.paste', { i: it.i });
+          if (ok) toast('已貼回剛剛的視窗', 'paste');
+        } catch { toast('貼上失敗', 'xCircle'); }
+      });
+      onLongPress(row, async () => {
+        sfx.tick();
+        await bridge.call('clip.pin', { i: it.i }).catch(() => {});
+        load();
+      });
+      return row;
+    }));
+    if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆（長按可釘選）'));
+  };
+
+  const ocr = async () => {
+    sfx.tap();
+    toast('正在擷取螢幕文字…', 'info');
+    try {
+      const png = await bridge.call('screen.capture');
+      const text = await bridge.call('ocr.text', { data: png });
+      if (!text) { toast('沒有找到文字', 'info'); return; }
+      await bridge.call('clip.add', { text });
+      sfx.success();
+      toast('已擷取 ' + text.length + ' 個字', 'check');
+      load();
+    } catch (e) { toast(e.message || '擷取失敗', 'xCircle'); }
+  };
+
+  const ocrBtn = h('button.gummy', h('span', { html: icon('crop') }), '擷取螢幕文字');
+  ocrBtn.addEventListener('click', ocr);
+  listEl = h('div.clip-list');
+
+  const disp = h('div.calc-disp.num', '0');
+  const grid = h('div.calc-grid');
+  const B1 = [['C', 'c'], ['(', ')'], ['%', '%'], ['÷', '/'], ['7', '7'], ['8', '8'], ['9', '9'], ['×', '*'], ['4', '4'], ['5', '5'], ['6', '6'], ['−', '-'], ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+'], ['0', '0'], ['.', '.'], ['⌫', 'B'], ['=', '=']];
+  const push = (s) => {
+    if (s === 'C') calcVal = '0';
+    else if (s === 'B') calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
+    else if (s === '=') {
+      try {
+        if (!/^[0-9+\-*/().%\s]+$/.test(calcVal)) throw new Error();
+        const r = Function('"use strict";return (' + calcVal.replace(/%/g, '/100') + ')')();
+        calcVal = isFinite(r) ? String(Math.round(r * 1e10) / 1e10) : '錯誤';
+      } catch { calcVal = '錯誤'; }
+    }
+    else calcVal = calcVal === '0' || calcVal === '錯誤' ? s : calcVal + s;
+    disp.textContent = calcVal;
+    disp.classList.toggle('err', calcVal === '錯誤');
+  };
+  for (const [label, val] of B1) {
+    const b = h('button.calc-key' + (label === '=' ? '.eq' : ''), label);
+    b.addEventListener('click', () => { sfx.tick(); push(val); });
+    grid.appendChild(b);
+  }
+  disp.addEventListener('click', async () => {
+    if (calcVal === '0' || calcVal === '錯誤') return;
+    sfx.pop(1.2);
+    await bridge.call('clip.add', { text: calcVal }).catch(() => {});
+    toast('已複製 ' + calcVal, 'check');
+  });
+
+  const el = h('div.ctl-tools',
+    h('div.card.ctl-clip',
+      h('div.card-title', h('span', { html: icon('paste') }), h('span', '剪貼簿'), h('span.sp'), h('span.sub', '長按釘選'), ocrBtn),
+      listEl),
+    h('div.card.calc-card', h('div.card-title', h('span', { html: icon('calc') }), h('span', '計算機'), h('span.sp'), h('span.sub', '點結果複製')), disp, grid));
+  load();
+  el.refresh = load;
+  return el;
+}
+
 // ================================================================ page
 
 function setTab(t) {
@@ -330,6 +417,7 @@ const TABS = [
   { value: 'mic', label: '麥克風', icon: 'mic' },
   { value: 'mouse', label: '滑鼠', icon: 'mouse' },
   { value: 'power', label: '螢幕與電源', icon: 'sun' },
+  { value: 'tools', label: '工具', icon: 'paste' },
 ];
 
 export default {
@@ -337,9 +425,9 @@ export default {
     root = el;
     el.classList.add('control-page');
     tab = store.get('control.tab');
-    panes = { audio: audioPane(), mic: micPane(), mouse: mousePane(), power: powerPane() };
+    panes = { audio: audioPane(), mic: micPane(), mouse: mousePane(), power: powerPane(), tools: toolsPane() };
     const head = h('div.page-head');
-    el.append(head, h('div.ctl-body', panes.audio, panes.mic, panes.mouse, panes.power));
+    el.append(head, h('div.ctl-body', panes.audio, panes.mic, panes.mouse, panes.power, panes.tools));
     // The microphone tab only exists while a microphone is plugged in.
     let hasMic = null;
     const buildTabs = () => {

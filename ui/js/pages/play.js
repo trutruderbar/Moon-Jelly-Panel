@@ -152,6 +152,27 @@ function petRoom(host) {
   return () => off();
 }
 
+// ================================================================ soundboard (A3)
+
+let soundGrid = null;
+
+function renderSound() {
+  if (!soundGrid) return;
+  soundGrid.replaceChildren(h('div.photos-loading', h('div.yt-blob')));
+  bridge.call('sounds.list').then((list) => {
+    if (!soundGrid) return;
+    if (!list.length) { soundGrid.replaceChildren(emptyState('把 mp3 / wav 丟進「音樂\\Jelly Panel 音效」資料夾，這裡就會出現按鈕')); return; }
+    soundGrid.replaceChildren(...list.map((s) => {
+      const t = h('button.tile.sound-tile', { style: { '--c': 'var(--accent)' } },
+        h('span.tile-ic', { html: icon('wave') }),
+        h('span.tile-label.ellipsis', s.name));
+      t.addEventListener('click', () => { sfx.pop(1.1); wobble(t, 0.18); bridge.call('sounds.play', { file: s.file }).catch(() => {}); });
+      return t;
+    }));
+    [...soundGrid.children].forEach((c, i) => popIn(c, i * 20));
+  }).catch(() => soundGrid.replaceChildren(emptyState('音效清單讀取失敗')));
+}
+
 // ================================================================ steam (A4)
 
 let steamGrid = null, steamLoaded = false;
@@ -190,31 +211,38 @@ export default {
     el.classList.add('play-page');
     hub = h('div.game-hub');
     stage = h('div.game-stage.hidden');
+    soundGrid = h('div.sound-grid.hidden');
     steamGrid = h('div.steam-grid.hidden');
     const tab = segmented({
-      options: [{ value: 'games', label: '小遊戲', icon: 'gamepad' }, { value: 'steam', label: 'Steam', icon: 'rocket' }],
+      options: [{ value: 'games', label: '小遊戲', icon: 'gamepad' }, { value: 'sound', label: '音效', icon: 'wave' }, { value: 'steam', label: 'Steam', icon: 'rocket' }],
       value: 'games', small: true,
       onChange: (v) => {
         store.set('play.tab', v);
         hub.classList.toggle('hidden', v !== 'games');
         stage.classList.add('hidden');
+        soundGrid.classList.toggle('hidden', v !== 'sound');
         steamGrid.classList.toggle('hidden', v !== 'steam');
-        if (v !== 'games') { if (current) close(); renderSteam(el); }
+        if (current) close();
+        if (v === 'sound') renderSound();
+        if (v === 'steam') renderSteam(el);
       },
     });
     const steamBtn = h('button.gummy.sm.ghost', h('span', { html: icon('rocket') }), '開啟 Steam');
     steamBtn.addEventListener('click', openSteam);
     el.append(
       h('div.page-head', h('div.ph-title', h('span', { html: icon('gamepad') }), h('b', '遊樂場')), h('span.sp'), steamBtn, tab),
-      hub, stage, steamGrid);
-    if (store.get('play.tab') === 'steam') {
-      hub.classList.add('hidden');
-      steamGrid.classList.remove('hidden');
-      renderSteam(el);
-    }
+      hub, stage, soundGrid, steamGrid);
+    const saved = store.get('play.tab');
+    if (saved === 'steam') { hub.classList.add('hidden'); steamGrid.classList.remove('hidden'); renderSteam(el); }
+    else if (saved === 'sound') { hub.classList.add('hidden'); soundGrid.classList.remove('hidden'); renderSound(); }
     buildHub();
   },
-  show() { if (!current && !steamGrid.classList.contains('hidden')) renderSteam(root); else if (!current) buildHub(); else if (!live.gameActive) { live.gameActive = true; holdSmooth(true); } },
+  show() {
+    if (current) { if (!live.gameActive) { live.gameActive = true; holdSmooth(true); } return; }
+    if (!soundGrid.classList.contains('hidden')) renderSound();
+    else if (!steamGrid.classList.contains('hidden')) renderSteam(root);
+    else buildHub();
+  },
   hide() { if (live.gameActive) holdSmooth(false); live.gameActive = false; if (current && current.pause) current.pause(); },
   reselect() { if (current) { sfx.soft(); close(); } },
 };

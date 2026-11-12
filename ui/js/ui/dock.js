@@ -14,8 +14,6 @@ export const PAGES = [
   ['youtube', 'globe', '瀏覽器'],
   ['photos', 'photo', '相簿'],
   ['draw', 'brush', '塗鴉'],
-  ['sound', 'wave', '音效'],
-  ['tools', 'paste', '工具'],
   ['control', 'sliders', '控制'],
   ['deck', 'grid', '快捷鍵'],
   ['play', 'gamepad', '遊樂場'],
