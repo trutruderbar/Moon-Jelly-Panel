@@ -1,0 +1,13 @@
+# ---- build output (build.ps1 / package.ps1 會重新產生) ----
+app/
+dist/
+lib/
+
+# ---- 使用者資料：相簿照片不進版控 ----
+album/
+
+# ---- VS / Windows 常見雜物 ----
+.vs/
+*.user
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="jelly">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jelly Panel</title>
+<link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/pages.css">
+<link rel="stylesheet" href="css/monitor.css">
+<link rel="stylesheet" href="css/pages2.css">
+<link rel="stylesheet" href="css/games.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="goo" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/>
+      <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" result="g"/>
+      <feComposite in="SourceGraphic" in2="g" operator="atop"/>
+    </filter>
+    <linearGradient id="knobGrad" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" style="stop-color:var(--accent-2)"/>
+      <stop offset="1" style="stop-color:var(--accent)"/>
+    </linearGradient>
+  </defs>
+</svg>
+<div id="bg"></div>
+<div id="ripples"></div>
+<div id="app">
+  <header id="titlebar"></header>
+  <nav id="dock"></nav>
+  <main id="pages"></main>
+</div>
+<div id="overlays"></div>
+<div id="toasts"></div>
+<div id="edges"><div class="l" data-e="l"></div><div class="r" data-e="r"></div><div class="t" data-e="t"></div><div class="b" data-e="b"></div><div class="tl" data-e="tl"></div><div class="tr" data-e="tr"></div><div class="bl" data-e="bl"></div><div class="br" data-e="br"></div></div>
+</body>
+</html>

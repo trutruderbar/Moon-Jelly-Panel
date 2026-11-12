@@ -1,0 +1,168 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  --font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", system-ui, sans-serif;
+  --r-xl: 34px; --r-l: 28px; --r-m: 20px; --r-s: 14px; --r-xs: 10px;
+  --gap: clamp(10px, 1.6vh, 18px);
+  --dock-w: clamp(84px, 9.4vh, 108px);
+  --title-h: 0px;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-jelly: cubic-bezier(.34, 1.7, .55, 1);
+  --pad: clamp(12px, 2.1vh, 24px);
+}
+
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--win-bg);
+  -webkit-font-smoothing: antialiased;
+  user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+body { font-size: 15px; line-height: 1.35; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; touch-action: manipulation; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+img { -webkit-user-drag: none; user-select: none; }
+svg { display: block; }
+.num { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.hidden { display: none !important; }
+
+/* ---------------------------------------------------------------- background */
+
+#bg {
+  position: fixed; inset: 0; z-index: 0; overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--bg1), transparent 60%),
+    radial-gradient(120% 90% at 100% 100%, var(--bg2), transparent 60%),
+    var(--bg0);
+}
+#bg .blob {
+  position: absolute; border-radius: 50%;
+  filter: blur(60px); opacity: .75;
+  will-change: transform;
+  animation: drift var(--dur, 28s) ease-in-out infinite alternate;
+}
+[data-theme="night"] #bg .blob, [data-theme="neon"] #bg .blob, [data-theme="glass"] #bg .blob { opacity: .42; }
+@keyframes drift {
+  0%   { transform: translate(0, 0) scale(1) rotate(0deg); }
+  33%  { transform: translate(var(--dx1), var(--dy1)) scale(1.15, .9) rotate(40deg); }
+  66%  { transform: translate(var(--dx2), var(--dy2)) scale(.9, 1.12) rotate(-30deg); }
+  100% { transform: translate(var(--dx3), var(--dy3)) scale(1.05) rotate(20deg); }
+}
+.calm #bg .blob { animation: none; }
+.idle #bg .blob, .idle .clock-time .colon, .idle .np-art, .idle .art { animation-play-state: paused !important; }
+
+#ripples { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.ripple {
+  position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+  border: 2px solid color-mix(in oklab, var(--accent), white 30%);
+  background: radial-gradient(circle, color-mix(in oklab, var(--accent), transparent 82%), transparent 70%);
+  animation: ripple .8s var(--ease-out) forwards;
+}
+@keyframes ripple { from { transform: scale(.2); opacity: .9; } to { transform: scale(4.2); opacity: 0; } }
+.bubble-fx {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), color-mix(in oklab, var(--accent), transparent 55%) 60%);
+  animation: rise var(--t, 1.2s) var(--ease-out) forwards;
+}
+@keyframes rise { from { transform: translate(0, 0) scale(.4); opacity: 1; } to { transform: translate(var(--x), var(--y)) scale(1); opacity: 0; } }
+
+/* ---------------------------------------------------------------- shell */
+
+#app {
+  position: fixed; inset: 0; z-index: 2;
+  display: grid;
+  grid-template-columns: var(--dock-w) 1fr;
+  grid-template-rows: var(--title-h) 1fr;
+}
+.windowed #app { --title-h: 38px; }
+.windowed { --title-h: 38px; }
+
+#titlebar {
+  grid-column: 1 / -1; display: none; align-items: center; height: var(--title-h);
+  padding: 0 6px 0 16px; gap: 6px;
+}
+.windowed #titlebar { display: flex; }
+#titlebar .drag { flex: 1; align-self: stretch; app-region: drag; -webkit-app-region: drag; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: var(--ink-2); }
+#titlebar .drag img { width: 18px; height: 18px; }
+#titlebar .wbtn {
+  width: 40px; height: 28px; border-radius: 10px; display: grid; place-items: center; color: var(--ink-2);
+  transition: background .15s;
+}
+#titlebar .wbtn:hover { background: var(--track); color: var(--ink); }
+#titlebar .wbtn.close:hover { background: var(--bad); color: #fff; }
+#titlebar .wbtn svg { width: 16px; height: 16px; }
+
+#edges { display: none; }
+.windowed #edges { display: block; }
+#edges div { position: fixed; z-index: 50; }
+#edges .l { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+#edges .r { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+#edges .t { top: 0; left: 10px; right: 10px; height: 4px; cursor: ns-resize; }
+#edges .b { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+#edges .tl { left: 0; top: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+#edges .tr { right: 0; top: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+#edges .bl { left: 0; bottom: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+#edges .br { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+
+/* ---------------------------------------------------------------- dock */
+
+#dock {
+  grid-row: 2; position: relative;
+  display: flex; flex-direction: column; align-items: center;
+  padding: var(--pad) 0 var(--pad) calc(var(--pad) * .7);
+  gap: 6px;
+}
+.dock-rail {
+  position: relative; flex: 1; width: calc(var(--dock-w) - var(--pad) * .7 - 10px);
+  border-radius: 999px; padding: 14px 0;
+  display: flex; flex-direction: column; align-items: center; gap: clamp(2px, .8vh, 10px);
+  background: var(--card); border: 1.5px solid var(--card-line);
+  backdrop-filter: blur(var(--blur)) saturate(1.5);
+  box-shadow: var(--card-shadow);
+}
+.dock-logo { width: 54px; height: 54px; margin-bottom: 6px; cursor: pointer; flex: none; }
+.dock-logo canvas { width: 100%; height: 100%; }
+.dock-goo { position: absolute; inset: 0; filter: url(#goo); pointer-events: none; }
+.dock-goo i {
+  position: absolute; left: 50%; top: 0; width: 58px; height: 58px; margin-left: -29px; border-radius: 22px;
+  background: linear-gradient(160deg, var(--accent), var(--accent-2));
+  will-change: transform;
+}
+.dock-goo i.drop { width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; }
+.dock-shine { position: absolute; left: 50%; top: 0; width: 58px; height: 58px; margin-left: -29px; border-radius: 22px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 55%); opacity: var(--gloss); will-change: transform; }
+.dock-item {
+  position: relative; z-index: 1; width: 58px; height: clamp(46px, 5.6vh, 58px); border-radius: 20px;
+  display: grid; place-items: center; color: var(--ink-2);
+  transition: color .25s;
+}
+.dock-item svg { width: 26px; height: 26px; }
+.dock-item.active { color: var(--accent-ink); }
+.dock-item .badge { position: absolute; top: 6px; right: 8px; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--card-strong); }
+.dock-spacer { flex: 1; }
+.dock-bottom { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+
+/* ---------------------------------------------------------------- pages */
+
+#pages { grid-row: 2; position: relative; overflow: hidden; }
+.page {
+  position: absolute; inset: 0;
+  padding: var(--pad) var(--pad) var(--pad) calc(var(--pad) * .8);
+  display: none;
+  transform-origin: 50% 40%;
+}
+.page.on { display: block; }
+.page-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.page-scroll::-webkit-scrollbar { display: none; }
+
+#overlays { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+#overlays > * { pointer-events: auto; }
+#toasts { position: fixed; z-index: 60; top: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+
+.scroll-y { overflow-y: auto; scrollbar-width: none; }
+.scroll-y::-webkit-scrollbar { display: none; }
