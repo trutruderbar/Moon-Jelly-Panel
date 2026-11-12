@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading;
@@ -44,12 +45,34 @@ namespace JellyPanel
         readonly LinkedList<string> artOrder = new LinkedList<string>();
         string lastJson;
 
-        public async void Start()
+        readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
+
+        public void Start()
+        {
+            // 所有 WinRT 呼叫都固定在同一個 MTA 執行緒上：媒體 session 物件不是 agile，
+            // 跨執行緒呼叫會丟 RPC_E_WRONG_THREAD（播放資訊會卡住不更新）。
+            var w = new Thread(Loop) { IsBackground = true, Name = "media" };
+            w.SetApartmentState(ApartmentState.MTA);
+            w.Start();
+            workerAlive = true;
+            queue.Add(Init);
+        }
+
+        void Loop()
+        {
+            foreach (var a in queue.GetConsumingEnumerable())
+            {
+                try { a(); }
+                catch (Exception ex) { Log.Error("media", ex); }
+            }
+        }
+
+        void Init()
         {
             try
             {
                 debounce = new Timer(_ => Update(), null, Timeout.Infinite, Timeout.Infinite);
-                mgr = await WinRt.AsTask(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+                mgr = WinRt.AsTask(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetAwaiter().GetResult();
                 mgr.CurrentSessionChanged += (s, e) => Schedule();
                 mgr.SessionsChanged += (s, e) => { Hook(); Schedule(); };
                 Hook();
@@ -57,6 +80,18 @@ namespace JellyPanel
                 Schedule();
             }
             catch (Exception ex) { Log.Error("media-start", ex); }
+        }
+
+        void Update()
+        {
+            if (Interlocked.Exchange(ref updating, 1) == 1) { again = true; return; }
+            queue.Add(async () =>
+            {
+                try { await UpdateAsync(); }
+                catch (Exception ex) { Log.Error("media-update", ex); }
+                Interlocked.Exchange(ref updating, 0);
+                if (again) { again = false; Schedule(); }
+            });
         }
 
         void Hook()
@@ -83,17 +118,6 @@ namespace JellyPanel
             if (debounce != null) debounce.Change(80, Timeout.Infinite);
         }
 
-        void Update()
-        {
-            if (Interlocked.Exchange(ref updating, 1) == 1) { again = true; return; }
-            UpdateAsync().ContinueWith(t =>
-            {
-                if (t.Exception != null) Log.Error("media-update", t.Exception);
-                Interlocked.Exchange(ref updating, 0);
-                if (again) { again = false; Schedule(); }
-            });
-        }
-
         /// <summary>Looks up an app's display name (set by the host; resolves through the Start menu).</summary>
         public Func<string, string> ResolveName;
         readonly Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -109,14 +133,27 @@ namespace JellyPanel
             return OwnWebMedia && aumid.Equals("msedgewebview2.exe", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>True while the panel's own YouTube has a video loaded, playing or paused.</summary>
+        /// <summary>True while the panel has its own YouTube session (queried on the media thread).</summary>
         public bool HasOwnSession()
         {
-            var m = mgr;
-            if (m == null) return false;
-            try { foreach (var s in m.GetSessions()) if (IsSelf(s.SourceAppUserModelId)) return true; }
-            catch { }
-            return false;
+            if (mgr == null || !workerAlive) return false;
+            return WorkerAsk(() =>
+            {
+                try { foreach (var s in mgr.GetSessions()) if (IsSelf(s.SourceAppUserModelId)) return true; }
+                catch { }
+                return false;
+            });
+        }
+
+        bool workerAlive;
+
+        /// <summary>把工作丟到媒體執行緒同步等結果（短查詢用，2 秒逾時）。</summary>
+        T WorkerAsk<T>(Func<T> f)
+        {
+            var tcs = new TaskCompletionSource<T>();
+            queue.Add(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } });
+            try { return tcs.Task.Wait(2000) ? tcs.Task.Result : default(T); }
+            catch { return default(T); }
         }
 
         /// <summary>
@@ -275,7 +312,18 @@ namespace JellyPanel
             return mgr.GetCurrentSession();
         }
 
-        public async Task<object> Command(string action, string id, double value)
+        public Task<object> Command(string action, string id, double value)
+        {
+            var tcs = new TaskCompletionSource<object>();
+            queue.Add(async () =>
+            {
+                try { tcs.SetResult(await CommandCore(action, id, value)); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            });
+            return tcs.Task;
+        }
+
+        async Task<object> CommandCore(string action, string id, double value)
         {
             var s = Find(id);
             if (s == null) return false;
