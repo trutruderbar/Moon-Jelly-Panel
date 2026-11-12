@@ -231,6 +231,26 @@ namespace JellyPanel
                 case "procs.close": ProcMonitor.Close((long)Json.Num(a, "hwnd")); return Done;
                 case "procs.kill": { var pid = (int)Json.Num(a, "pid"); return Task.Run(() => { ProcMonitor.Kill(pid); return (object)true; }); }
 
+                // ---------------------------------------------------------- home notes
+                case "notes.list":
+                    return Task.Run(() => (object)NotesStore.List());
+                case "notes.save":
+                    {
+                        var notes = Json.List(a, "notes");
+                        return Task.Run(() => { NotesStore.Save(notes); return (object)true; });
+                    }
+
+                // ---------------------------------------------------------- doodle pad
+                case "draw.load":
+                    return Task.Run(() => (object)DoodleStore.Load());
+                case "draw.autosave":
+                    {
+                        var data = Json.Str(a, "data");
+                        return Task.Run(() => { DoodleStore.Autosave(data); return (object)true; });
+                    }
+                case "draw.save":
+                    return Task.Run(() => (object)DoodleStore.Save(Json.Str(a, "data")));
+
                 // ---------------------------------------------------------- photo album (project folder)
                 case "photos.list":
                     {

@@ -9,8 +9,8 @@
     "clock clock clock clock music music music music music vol vol vol"
     "cpu cpu gpu gpu ram ram net net net vol vol vol"
     "cpu cpu gpu gpu ram ram net net net vol vol vol"
-    "pet pet pet pet pet pet deck deck deck deck deck deck"
-    "pet pet pet pet pet pet deck deck deck deck deck deck";
+    "pet pet pet pet note note note deck deck deck deck deck"
+    "pet pet pet pet note note note deck deck deck deck deck";
 }
 .home.no-gpu {
   grid-template-areas:
@@ -18,8 +18,8 @@
     "clock clock clock clock music music music music music vol vol vol"
     "cpu cpu cpu ram ram ram net net net vol vol vol"
     "cpu cpu cpu ram ram ram net net net vol vol vol"
-    "pet pet pet pet pet pet deck deck deck deck deck deck"
-    "pet pet pet pet pet pet deck deck deck deck deck deck";
+    "pet pet pet pet note note note deck deck deck deck deck"
+    "pet pet pet pet note note note deck deck deck deck deck";
 }
 .clock-batt { display: inline-flex; align-items: center; gap: 4px; margin-left: 14px; }
 .clock-batt.low { color: var(--bad); }
@@ -29,6 +29,7 @@
       "clock clock clock music music music" "clock clock clock music music music"
       "cpu cpu cpu ram ram ram" "cpu cpu cpu ram ram ram"
       "vol vol vol net net net" "vol vol vol net net net"
+      "note note note note note note" "note note note note note note"
       "pet pet pet pet pet pet" "pet pet pet pet pet pet"
       "deck deck deck deck deck deck" "deck deck deck deck deck deck";
   }
@@ -41,10 +42,32 @@
       "clock clock clock music music music" "clock clock clock music music music"
       "cpu cpu gpu gpu ram ram" "cpu cpu gpu gpu ram ram"
       "vol vol vol net net net" "vol vol vol net net net"
+      "note note note note note note" "note note note note note note"
       "pet pet pet pet pet pet" "pet pet pet pet pet pet"
       "deck deck deck deck deck deck" "deck deck deck deck deck deck";
   }
 }
+
+/* notes */
+.note { display: flex; flex-direction: column; }
+.note .card-title .jbtn { width: 30px; height: 30px; }
+.note-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 6px; flex: none; }
+.note-tabs::-webkit-scrollbar { display: none; }
+.note-tab {
+  flex: none; max-width: 120px; height: 30px; padding: 0 12px; border: 0; cursor: pointer;
+  border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--ink-2); background: var(--track);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: inherit;
+}
+.note-tab.on {
+  background: linear-gradient(160deg, var(--accent), var(--accent-2)); color: var(--accent-ink);
+  box-shadow: 0 6px 14px -6px color-mix(in oklab, var(--accent), transparent 25%);
+}
+.note-area {
+  flex: 1; min-height: 0; resize: none; border: 0; outline: 0; background: transparent;
+  color: var(--ink); font-family: inherit; font-size: clamp(14px, 1.9vh, 17px); line-height: 1.55;
+  padding: 4px 4px 2px; width: 100%;
+}
+.note-area::placeholder { color: var(--ink-3); }
 
 /* clock */
 .clock { display: flex; flex-direction: column; justify-content: center; cursor: pointer; padding-left: clamp(18px, 2vw, 34px); }

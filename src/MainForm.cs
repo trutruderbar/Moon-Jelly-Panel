@@ -166,8 +166,11 @@ namespace JellyPanel
 
         async Task InitWebView()
         {
+            PruneWebViewCache();
             var udf = Path.Combine(Log.DataDir, "WebView2");
-            var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0");
+            // A small disk cache keeps Chromium from reading and writing hundreds of MB on every start.
+            var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0 --disk-cache-size=52428800");
+            try { opts.EnableTrackingPrevention = false; } catch { }
             env = await CoreWebView2Environment.CreateAsync(null, udf, opts);
             await web.EnsureCoreWebView2Async(env);
             var cw = web.CoreWebView2;
@@ -336,6 +339,48 @@ namespace JellyPanel
                 case ".avif": return "image/avif";
                 default: return "image/jpeg";
             }
+        }
+
+        /// <summary>
+        /// The embedded browser's cache folders regenerate on their own, but they only ever grow, and a
+        /// big folder means a lot of disk reading and writing on every start. While the browser is not
+        /// running yet (single instance, before the environment is created) delete them once they have
+        /// grown far past the 50 MB cap the browser was given.
+        /// </summary>
+        static void PruneWebViewCache()
+        {
+            try
+            {
+                var profile = Path.Combine(Log.DataDir, "WebView2", "EBWebView", "Default");
+                if (!Directory.Exists(profile)) return;
+                string[] regenerable = { "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "Shared Dictionary" };
+                long total = 0;
+                var found = new List<string>();
+                foreach (var name in regenerable)
+                {
+                    var dir = Path.Combine(profile, name);
+                    if (!Directory.Exists(dir)) continue;
+                    found.Add(dir);
+                    total += DirSize(dir);
+                }
+                if (total < 320L * 1024 * 1024) return;
+                Log.Info("pruning webview cache: " + (total / 1024 / 1024) + " MB");
+                foreach (var dir in found)
+                {
+                    try { foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) File.Delete(f); }
+                    catch { } // single locked files are fine to leave behind
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+            }
+            catch (Exception ex) { Log.Error("cache-prune", ex); }
+        }
+
+        static long DirSize(string dir)
+        {
+            long sum = 0;
+            try { foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) sum += new FileInfo(f).Length; }
+            catch { }
+            return sum;
         }
 
         void OpenExternal(string uri)
@@ -582,8 +627,9 @@ namespace JellyPanel
             c.NewWindowRequested += (o, a) =>
             {
                 a.Handled = true;
+                // The panel is the browser: a pop-up or target=_blank just navigates this view.
                 Uri u;
-                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out u) && (u.Host.EndsWith("youtube.com") || u.Host == "youtu.be")) c.Navigate(a.Uri);
+                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) c.Navigate(a.Uri);
                 else OpenExternal(a.Uri);
             };
             c.HistoryChanged += (o, a) => PostYtState();

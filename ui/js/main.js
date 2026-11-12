@@ -17,6 +17,7 @@ register('monitor', () => import('./pages/monitor.js'));
 register('media', () => import('./pages/media.js'));
 register('youtube', () => import('./pages/youtube.js'));
 register('photos', () => import('./pages/photos.js'));
+register('draw', () => import('./pages/draw.js'));
 register('control', () => import('./pages/control.js'));
 register('deck', () => import('./pages/deck.js'));
 register('play', () => import('./pages/play.js'));

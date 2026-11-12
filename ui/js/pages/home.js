@@ -7,7 +7,7 @@ import { wobble, popIn, squish } from '../core/spring.js';
 import * as bridge from '../core/bridge.js';
 import { jellyCup } from '../ui/gauge.js';
 import { spark } from '../ui/chart.js';
-import { knob, sheet, toast, emptyState } from '../ui/components.js';
+import { knob, sheet, toast, emptyState, confirmSheet } from '../ui/components.js';
 import { createPet, getPet, onPetChange, xpFor } from '../pet/pet.js';
 import { deckButtons, runAction, appIconUrl, buttonImage, mediaApps } from '../core/actions.js';
 import { artUrl, dominantColor, sourceBadge } from '../core/art.js';
@@ -242,6 +242,97 @@ function petCard() {
   return el;
 }
 
+function notesCard() {
+  const tabs = h('div.note-tabs');
+  const area = h('textarea.note-area', { placeholder: '想到什麼就寫下來…' });
+  const addBtn = h('button.jbtn.sm', { title: '新增便條', html: icon('plus') });
+  const delBtn = h('button.jbtn.sm', { title: '刪除這則便條', html: icon('trash') });
+  const el = h('div.card.note', { style: { gridArea: 'note' } },
+    h('div.card-title', h('span', { html: icon('note') }), h('span', '便條'), h('span.sp'), addBtn, delBtn), tabs, area);
+
+  let notes = [], sel = 0, saveTimer = 0;
+
+  const titleOf = (n) => {
+    const line = (n.text || '').split('\n').map((s) => s.trim()).find(Boolean);
+    return line ? (line.length > 12 ? line.slice(0, 12) + '…' : line) : '新便條';
+  };
+
+  const renderTabs = () => {
+    tabs.replaceChildren(...notes.map((n, i) => {
+      const t = h('button.note-tab' + (i === sel ? '.on' : ''), titleOf(n));
+      t.addEventListener('click', () => { if (i !== sel) { sfx.tick(); select(i); } });
+      return t;
+    }));
+    const active = tabs.children[sel];
+    if (active) tabs.scrollTo({ left: Math.max(0, active.offsetLeft - 8), behavior: 'smooth' });
+  };
+
+  /** Notes are saved as a whole; typing debounces, switching and deleting flush right away. */
+  const save = (soon) => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { bridge.call('notes.save', { notes }).catch(() => {}); }, soon ? 900 : 0);
+  };
+
+  const select = (i) => {
+    sel = Math.max(0, Math.min(i, notes.length - 1));
+    area.value = notes[sel] ? notes[sel].text || '' : '';
+    renderTabs();
+    store.set('note.last', notes[sel] && notes[sel].id);
+  };
+
+  const addNote = () => {
+    notes.unshift({ id: Math.random().toString(36).slice(2, 10), text: '', t: Date.now() });
+    select(0);
+    save(true);
+    sfx.pop(1.2);
+    try { area.focus(); } catch { /* not focusable right now */ }
+  };
+
+  addBtn.addEventListener('click', addNote);
+  delBtn.addEventListener('click', async () => {
+    if (!notes.length) return;
+    const n = notes[sel];
+    if (notes.length === 1) {
+      if (!n.text) return;
+      const ok = await confirmSheet({ title: '清空這則便條？', ok: '清空', danger: true });
+      if (!ok) return;
+      n.text = '';
+      area.value = '';
+      renderTabs();
+      save(true);
+      return;
+    }
+    const ok = await confirmSheet({ title: `刪除「${titleOf(n)}」？`, text: '這則便條會被刪掉，救不回來。', ok: '刪除', danger: true });
+    if (!ok) return;
+    notes.splice(sel, 1);
+    select(Math.max(0, sel - 1));
+    save(true);
+    toast('便條已刪除', 'trash');
+  });
+
+  area.addEventListener('input', () => {
+    const n = notes[sel];
+    if (!n) return;
+    n.text = area.value;
+    n.t = Date.now();
+    const active = tabs.children[sel];
+    if (active) active.textContent = titleOf(n);
+    save(true);
+  });
+
+  bridge.call('notes.list').then((list) => {
+    notes = (list || []).map((n) => ({ id: n.id || Math.random().toString(36).slice(2, 10), text: n.text || '', t: n.t || 0 }));
+    if (!notes.length) notes = [{ id: 'a' + Date.now().toString(36), text: '', t: Date.now() }];
+    const lastId = store.get('note.last');
+    const idx = notes.findIndex((n) => n.id === lastId);
+    sel = idx >= 0 ? idx : 0;
+    area.value = notes[sel].text;
+    renderTabs();
+  }).catch(() => { /* running outside the host */ });
+
+  return el;
+}
+
 function deckCard() {
   const grid = h('div.quick-grid');
   const el = h('div.card.quick', { style: { gridArea: 'deck' } },
@@ -268,7 +359,7 @@ function mount(el) {
   const gpu = cupCard('gpu', 'GPU', 'gpu');
   const ram = cupCard('ram', '記憶體', 'memory');
   const net = netCard();
-  grid.append(clockCard(), musicCard(), volumeCard(), cpu, gpu, ram, net, petCard(), deckCard());
+  grid.append(clockCard(), musicCard(), volumeCard(), cpu, gpu, ram, net, notesCard(), petCard(), deckCard());
   el.appendChild(grid);
   parts = { cpu, gpu, ram, net };
   [...grid.children].forEach((c, i) => popIn(c, i * 45));
