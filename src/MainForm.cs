@@ -150,14 +150,16 @@ namespace JellyPanel
             try
             {
                 Rectangle? sel;
+                Rectangle capture = Rectangle.Empty;
                 using (var pick = new RegionPick())
                 {
                     pick.Show(this);
                     sel = await pick.PickTask;
+                    if (sel != null) capture = pick.CaptureRect;
                 }
                 if (sel == null) { PostEvent("ocr", new Dictionary<string, object> { { "ok", false }, { "canceled", true } }); return; }
                 await Task.Delay(350); // 等遮罩完全從畫面消失
-                var png = ScreenCap.Shot(sel.Value);
+                var png = ScreenCap.Shot(capture);
                 var text = await ScreenCap.Ocr(png);
                 if (string.IsNullOrEmpty(text))
                 {
