@@ -379,6 +379,12 @@ function toolsPane() {
       if (v != null) { mem += v; toast('記憶體 ' + mem, 'calc'); }
       return;
     }
+    if (k === 'm-') {
+      const v = plain();
+      if (v != null) { mem -= v; toast('記憶體 ' + mem, 'calc'); }
+      return;
+    }
+    if (k === 'mc') { mem = 0; toast('記憶體已清除', 'calc'); return; }
     if (k === 'mr') { calcVal = String(mem); update(); return; }
     const v = plain();
     if (v == null) { calcVal = '錯誤'; update(); return; }
@@ -403,7 +409,7 @@ function toolsPane() {
     else calcVal = calcVal === '0' || calcVal === '錯誤' ? s : calcVal + s;
     update();
   };
-  const FUNC = [['√', 'sqrt'], ['x²', 'sqr'], ['1/x', 'inv'], ['±', 'neg'], ['M+', 'm+'], ['MR', 'mr']];
+  const FUNC = [['√', 'sqrt'], ['x²', 'sqr'], ['1/x', 'inv'], ['±', 'neg'], ['M+', 'm+'], ['MR', 'mr'], ['M−', 'm-'], ['MC', 'mc']];
   const funcRow = h('div.calc-func');
   for (const [label, k] of FUNC) {
     const b = h('button.calc-key.fn', label);
