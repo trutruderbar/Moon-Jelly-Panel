@@ -26,9 +26,10 @@ function clockCard() {
   const time = h('div.clock-time.num');
   const sec = h('div.clock-sec.num');
   const date = h('div.clock-date');
+  const fps = h('div.clock-fps');
   const up = h('div.clock-up');
   const el = h('div.card.clock', { style: { gridArea: 'clock' } },
-    h('div.clock-row', time, sec), date, up);
+    h('div.clock-row', time, sec), date, fps, up);
   let lastMin = -1;
   const tick = () => {
     const d = new Date();
@@ -41,6 +42,15 @@ function clockCard() {
       if (lastMin % 1 === 0) popIn(time);
     }
     sec.textContent = pad2(d.getSeconds());
+    // 幀數 / 更率：玩全螢幕遊戲時顯示遊戲 FPS，平時顯示螢幕更新率
+    if (live.fps > 0) {
+      fps.innerHTML = `${icon('gamepad')}<b>${live.fps}</b><span>FPS</span>`;
+      fps.classList.add('on');
+    } else {
+      const hz = (live.stats && live.stats.hz) || 0;
+      if (hz > 1) { fps.innerHTML = `${icon('display')}<b>${hz}</b><span>Hz</span>`; fps.classList.remove('on'); }
+      else fps.innerHTML = '';
+    }
     const s = live.stats;
     if (s && s.sys) {
       const b = s.battery;

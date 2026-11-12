@@ -128,6 +128,29 @@ namespace JellyPanel
             }
         }
 
+        // ------------------------------------------------------------------ 螢幕更新率 (Hz)
+
+        /// <summary>主螢幕目前的更新率（Hz）；遊戲切換解析度/更新率時會跟著變。</summary>
+        public static int ScreenHz()
+        {
+            try
+            {
+                var dm = new Native.DEVMODE();
+                dm.dmSize = (ushort)Marshal.SizeOf(typeof(Native.DEVMODE));
+                dm.dmDriverExtra = 0;
+                if (Native.EnumDisplaySettings(null, Native.ENUM_CURRENT_SETTINGS, ref dm) && dm.dmDisplayFrequency > 1)
+                    return (int)dm.dmDisplayFrequency;
+            }
+            catch { }
+            return 0;
+        }
+
+        static int hzCache;
+
+        void SampleHz() { hzCache = ScreenHz(); }
+
+        public int Hz { get { return hzCache; } }
+
         public Dictionary<string, object> GetStatic()
         {
             staticReady.WaitOne(8000);
@@ -151,6 +174,7 @@ namespace JellyPanel
                     if (OnStats != null) OnStats(stats);
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
                     TrackForeground();
+                    if (tick % 15 == 0) SampleHz();
                     // F1 全螢幕遊戲偵測 → 自動遊戲模式；同時追蹤遊戲 FPS
                     int quns;
                     bool fsGame = Native.SHQueryUserNotificationState(out quns) == 0 && quns == 3; // QUNS_RUNNING_D3D_FULL_SCREEN
@@ -408,6 +432,9 @@ namespace JellyPanel
                 { "total", (long)ms.ullTotalPhys }, { "used", (long)(ms.ullTotalPhys - ms.ullAvailPhys) },
                 { "pct", ms.dwMemoryLoad },
                 { "commitTotal", (long)ms.ullTotalPageFile }, { "commitUsed", (long)(ms.ullTotalPageFile - ms.ullAvailPageFile) } };
+
+            // 螢幕更新率（每 15 秒取樣一次）
+            d["hz"] = hzCache;
 
             // temperatures / fans from Libre/Open Hardware Monitor when available
             var hw = HardwareSensors();

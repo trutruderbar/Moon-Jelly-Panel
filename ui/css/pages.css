@@ -80,6 +80,12 @@
 .clock-sec { font-size: clamp(20px, 3vh, 34px); font-weight: 800; color: var(--accent); }
 .clock-date { margin-top: clamp(6px, 1.4vh, 16px); font-size: clamp(15px, 2.1vh, 22px); font-weight: 700; color: var(--ink-2); display: flex; align-items: center; gap: 12px; }
 .clock-date .greet { font-size: 13px; padding: 4px 12px; border-radius: 999px; background: linear-gradient(160deg, var(--accent), var(--accent-2)); color: var(--accent-ink); }
+.clock-fps { margin-top: clamp(6px, 1.2vh, 14px); display: flex; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 700; color: var(--ink-2); min-height: 24px; }
+.clock-fps svg { width: 18px; height: 18px; align-self: center; }
+.clock-fps b { font-size: clamp(26px, 3.6vh, 42px); font-weight: 800; letter-spacing: -.02em; color: var(--ink-2); line-height: 1; }
+.clock-fps.on b, .clock-fps.on { color: var(--accent); }
+.clock-fps.on b { text-shadow: 0 6px 18px color-mix(in oklab, var(--accent), transparent 55%); }
+.clock-fps span { font-size: 12px; }
 .clock-up { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .clock-up svg { width: 15px; height: 15px; }
 
