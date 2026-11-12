@@ -9,6 +9,7 @@ import { currentPage } from '../core/router.js';
 import { createSlideshow } from './slideshow.js';
 import { albumList } from './album.js';
 import { artUrl } from '../core/art.js';
+import { WMO } from '../ui/weather.js';
 
 let lastActivity = performance.now();
 let overlay = null;
@@ -36,7 +37,8 @@ export async function showStandby() {
   const date = h('div.sb-date');
   const np = h('div.sb-np');
   const stats = h('div.sb-stats');
-  const el = h('div.standby', bg, h('div.sb-shade'), h('div.sb-main', time, date), h('div.sb-foot', np, stats));
+  const fc = h('div.sb-fc');
+  const el = h('div.standby', bg, h('div.sb-shade'), h('div.sb-main', time, date, fc), h('div.sb-foot', np, stats));
   overlay = el;
   live.overlays = (live.overlays || 0) + 1;
   live.emit('overlay', live.overlays);
@@ -50,6 +52,15 @@ export async function showStandby() {
     time.innerHTML = `${pad2(d.getHours())}<span class="colon">:</span>${pad2(d.getMinutes())}`;
     date.textContent = `${d.getMonth() + 1} 月 ${d.getDate()} 日　星期${WEEK[d.getDay()]}`;
     el.classList.toggle('dim', store.get('standby.dim') && night());
+    // F4：未來 3 天預報
+    const wx = store.get('weather.cache');
+    if (wx && wx.days && wx.days.length) {
+      fc.replaceChildren(...wx.days.map((d, i) => {
+        const dt = new Date(Date.now() + (i + 1) * 86400000);
+        return h('div.sb-fc-day', h('span', `${WEEK[dt.getDay()]}`), h('span', WMO(d.c)), h('span.num', `${d.hi}°/${d.lo}°`));
+      }));
+      fc.style.display = '';
+    } else fc.style.display = 'none';
     const s = live.session();
     if (s && (s.status === 'playing' || s.status === 'paused')) {
       const url = artUrl(s.art);

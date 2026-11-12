@@ -1,5 +1,5 @@
-// 工具頁：剪貼簿歷史（點一下貼回剛剛的視窗）、螢幕 OCR 擷取文字、觸控計算機。
-import { h } from '../core/util.js';
+// 工具頁：剪貼簿歷史（點一下貼回剛剛的視窗、長按釘選）、螢幕 OCR 擷取文字、觸控計算機。
+import { h, onLongPress } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { sfx } from '../core/sound.js';
 import { popIn, squish } from '../core/spring.js';
@@ -13,8 +13,8 @@ async function load() {
   try { items = await bridge.call('clip.list'); } catch { items = []; }
   listEl.replaceChildren(...items.map((it) => {
     const row = it.kind === 'img'
-      ? h('button.clip-row', h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t))
-      : h('button.clip-row', h('span.clip-text', it.text || ''), h('span.clip-meta', it.t));
+      ? h('button.clip-row' + (it.pin ? '.pinned' : ''), h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t))
+      : h('button.clip-row' + (it.pin ? '.pinned' : ''), h('span.clip-text', it.text || ''), h('span.clip-meta', (it.pin ? '📌 ' : '') + it.t));
     row.addEventListener('click', async () => {
       sfx.pop(1.2);
       squish(row, 0.1);
@@ -23,9 +23,14 @@ async function load() {
         if (ok) toast('已貼回剛剛的視窗', 'paste');
       } catch { toast('貼上失敗', 'xCircle'); }
     });
+    onLongPress(row, async () => {
+      sfx.tick();
+      await bridge.call('clip.pin', { i: it.i }).catch(() => {});
+      load();
+    });
     return row;
   }));
-  if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆'));
+  if (!items.length) listEl.replaceChildren(emptyState('複製任何文字或圖片，這裡會留下最近 20 筆（長按可釘選）'));
 }
 
 async function ocr() {

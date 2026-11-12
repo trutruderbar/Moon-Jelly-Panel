@@ -20,6 +20,8 @@ namespace JellyPanel
         public const int WM_CLOSE = 0x0010;
         public const int WM_DISPLAYCHANGE = 0x007E;
         public const int WM_CLIPBOARDUPDATE = 0x031D;
+        public const int WM_HOTKEY = 0x0312;
+        public const int MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008;
         public const int SC_MONITORPOWER = 0xF170;
         public const int SW_RESTORE = 9;
         public const int SW_SHOW = 5;
@@ -30,6 +32,9 @@ namespace JellyPanel
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wp, IntPtr lp);
         [DllImport("user32.dll")] public static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+        [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
         [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
         [StructLayout(LayoutKind.Sequential)] public struct SWP { public uint flags; }

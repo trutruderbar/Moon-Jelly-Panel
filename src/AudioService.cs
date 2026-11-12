@@ -320,6 +320,14 @@ namespace JellyPanel
             Poll(false);
         }
 
+        /// <summary>目前主音量（給睡眠計時器的音量漸弱用）。</summary>
+        public double MasterVolume()
+        {
+            float v = 1;
+            try { if (renderVol != null) renderVol.GetMasterVolumeLevelScalar(out v); } catch { }
+            return v;
+        }
+
         public void SetMute(string id, bool capture, bool mute)
         {
             bool owned;

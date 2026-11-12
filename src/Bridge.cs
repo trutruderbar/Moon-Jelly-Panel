@@ -256,6 +256,9 @@ namespace JellyPanel
                     return Task.FromResult<object>(GameMode.Info());
                 case "game.set":
                     return Task.FromResult<object>(GameMode.Set(a));
+                case "game.auto":
+                    GameMode.AutoEnabled = Json.Bool(a, "on");
+                    return Task.FromResult<object>(GameMode.Info());
                 case "sleep.set":
                     return Task.FromResult<object>(GameMode.SetSleep((int)Json.Num(a, "min", 0)));
 
@@ -290,6 +293,37 @@ namespace JellyPanel
                         bool ok = Clip.Put(i);
                         if (ok) { FocusExternalForKeys(); SystemControl.SendCombo(new object[] { "ctrl", "V" }); }
                         return Task.FromResult<object>(ok);
+                    }
+                case "clip.pin":
+                    return Task.FromResult<object>(Clip.Pin((int)Json.Num(a, "i", -1)));
+                case "http.send":
+                    {
+                        var url = Json.Str(a, "url", "");
+                        var method = Json.Str(a, "method", "GET");
+                        var body = Json.Str(a, "body", "");
+                        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                            return Task.FromResult<object>(false);
+                        return Task.Run(() =>
+                        {
+                            try
+                            {
+                                var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+                                req.Method = method == "POST" ? "POST" : "GET";
+                                req.Timeout = 8000;
+                                req.ReadWriteTimeout = 8000;
+                                try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
+                                if (req.Method == "POST" && body.Length > 0)
+                                {
+                                    var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+                                    req.ContentType = "application/json";
+                                    req.ContentLength = bytes.Length;
+                                    using (var s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                                }
+                                using (var res = req.GetResponse()) { }
+                                return (object)true;
+                            }
+                            catch (Exception ex) { Log.Error("http.send", ex); return (object)false; }
+                        });
                     }
                 case "screen.capture":
                     return Task.Run(() => (object)Convert.ToBase64String(ScreenCap.Shot(TargetScreen().Bounds)));

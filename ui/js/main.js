@@ -125,15 +125,30 @@ async function boot() {
   go('home');
 
   for (const k of ['theme', 'accent', 'motion', 'calm', 'sound', 'soundVol']) store.on(k, applyTheme);
-  // C2 系統警報：GPU 溫度超過門檻（alert.gpuTemp，0 = 關）就提醒一次，10 分鐘內不重複。
-  let alertAt = 0;
+  bridge.send('game.auto', { on: store.get('game.auto') ?? true }); // F1 自動遊戲模式開關（預設開）
+  // C2/F8 系統警報：GPU 溫度、記憶體、系統碟空間超過門檻就提醒（10 分鐘冷卻，store 可調，0 = 關）。
+  const alertAt = {};
+  const alerted = (key, ms) => {
+    const now = Date.now();
+    if (now - (alertAt[key] || 0) < ms) return false;
+    alertAt[key] = now;
+    return true;
+  };
   live.on('stats', (s) => {
-    const th = Number(store.get('alert.gpuTemp') ?? 85);
-    const g = s && s.gpu && s.gpu[0];
-    if (th > 0 && g && g.temp >= th && Date.now() - alertAt > 600000) {
-      alertAt = Date.now();
-      sfx.fail();
-      toast(`GPU 溫度 ${g.temp}°C 偏高（門檻 ${th}°C）`, 'thermo');
+    if (!s) return;
+    const g = s.gpu && s.gpu[0];
+    const gpuTh = Number(store.get('alert.gpuTemp') ?? 85);
+    if (gpuTh > 0 && g && g.temp >= gpuTh && alerted('gpu', 600000)) toast(`GPU 溫度 ${g.temp}°C 偏高（門檻 ${gpuTh}°C）`, 'thermo');
+    const memTh = Number(store.get('alert.mem') ?? 90);
+    if (memTh > 0 && s.mem && s.mem.pct >= memTh && alerted('mem', 600000)) toast(`記憶體使用 ${Math.round(s.mem.pct)}% 偏高`, 'memory');
+    const diskTh = Number(store.get('alert.diskGB') ?? 10);
+    if (diskTh > 0 && s.disks) {
+      for (const d of s.disks) {
+        for (const v of (d.vols || [])) {
+          const freeGB = (v.free || 0) / 1073741824;
+          if (freeGB < diskTh && alerted('disk' + v.letter, 600000)) toast(`磁碟 ${v.letter} 只剩 ${freeGB.toFixed(1)} GB`, 'disk');
+        }
+      }
     }
   });
   // Learn which apps this PC plays media with, so the music launchers follow real use instead of a fixed list.

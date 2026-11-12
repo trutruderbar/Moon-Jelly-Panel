@@ -226,9 +226,14 @@ function powerPane() {
       } catch { toast('切換失敗', 'xCircle'); }
     },
   });
+  const autoTgl = toggle({
+    value: store.get('game.auto') ?? true,
+    onChange: (v) => { store.set('game.auto', v); bridge.send('game.auto', { on: v }); sfx.tap(); },
+  });
   const gameCard = h('div.card.ctl-game',
     h('div.card-title', h('span', { html: icon('gamepad') }), h('span', '遊戲模式'), h('span.sp'), gameTgl),
-    h('div.sub', '關閉 Windows 通知、電源切高效能、待機暫停；離開時自動還原'));
+    h('div.sub', '關閉 Windows 通知、電源切高效能、待機暫停；離開時自動還原'),
+    h('div.row.auto-row', h('span', '全螢幕遊戲自動開啟'), h('span.sp'), autoTgl));
 
   // ---- 睡眠計時器 (A6)
   const sleepInfo = h('span.sub');

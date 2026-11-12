@@ -12,6 +12,9 @@ export const live = {
   win: null,
   meters: null,
   spectrum: null,
+  fps: -1,
+  gameOn: false,
+  sleepAt: null,
   hist: { cpu: [], gpu: [], mem: [], down: [], up: [], gpuTemp: [], ping: [] },
 
   on(evt, fn) {
@@ -96,6 +99,7 @@ bridge.on('win', (d) => { live.win = d; live.emit('win', d); });
 bridge.on('procs', (d) => live.emit('procs', d));
 bridge.on('yt', (d) => live.emit('yt', d));
 bridge.on('activity', () => live.emit('activity'));
+bridge.on('fps', (d) => { live.fps = d ? d.f : -1; live.emit('fps', live.fps); });
 
 export async function initLive(init) {
   live.win = init.win || null;

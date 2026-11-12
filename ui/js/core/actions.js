@@ -51,6 +51,7 @@ export async function runAction(a) {
     case 'power': return bridge.call('sys.power', { action: a.what });
     case 'page': return go(a.page);
     case 'winmove': return bridge.call('win.move', { to: a.to || 'primary' });
+    case 'http': return bridge.call('http.send', { url: a.url, method: a.body ? 'POST' : 'GET', body: a.body || '' });
     case 'mic': {
       const { live } = await import('./live.js');
       if (!live.audio) await live.refreshAudio();

@@ -24,7 +24,7 @@ namespace JellyPanel
             return dir;
         }
 
-        static readonly HashSet<string> Exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wav", ".wma", ".m4a", ".flac", ".ogg" };
+        static readonly HashSet<string> Exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wav", ".wma" };
 
         public static List<object> List()
         {

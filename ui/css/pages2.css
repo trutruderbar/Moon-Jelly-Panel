@@ -351,6 +351,10 @@
 .deck-tile.stateful.state-on .tile-label::after { color: var(--bad); opacity: 1; }
 .bm-add { color: var(--ink-3); }
 .col-setting { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.auto-row { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.clip-row.pinned { box-shadow: inset 0 0 0 2px var(--accent), 0 6px 16px -12px var(--shade); }
+.sb-fc { display: flex; gap: 18px; justify-content: center; margin-top: 18px; font-size: 15px; font-weight: 700; }
+.sb-fc-day { display: flex; gap: 8px; align-items: center; padding: 8px 16px; border-radius: 14px; background: rgba(255,255,255,.1); }
 
 .sound-page, .tools-page { display: none; flex-direction: column; gap: 14px; }
 .sound-page.on, .tools-page.on { display: flex; }

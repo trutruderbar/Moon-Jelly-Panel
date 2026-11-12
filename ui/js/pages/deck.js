@@ -146,6 +146,7 @@ function edit(orig) {
   const types = [
     { value: 'app', label: '開啟程式', icon: 'apps' }, { value: 'preset', label: '常用動作', icon: 'bolt' },
     { value: 'keys', label: '快捷鍵', icon: 'keyboard' }, { value: 'url', label: '網址', icon: 'link' }, { value: 'text', label: '輸入文字', icon: 'text' },
+    { value: 'http', label: 'Webhook', icon: 'globe' },
   ];
   let type = b.action.type === 'media' || b.action.type === 'power' || b.action.type === 'page' ? 'preset' : b.action.type;
   const drawPreview = () => {
@@ -245,6 +246,15 @@ function edit(orig) {
       const inp = h('input.field', { value: b.action.url, placeholder: 'https://… 或 spotify: / ms-settings:' });
       inp.addEventListener('input', () => { b.action.url = inp.value; });
       pane.append(inp);
+    } else if (type === 'http') {
+      if (b.action.type !== 'http') b.action = { type: 'http', url: 'https://', body: '' };
+      delete b.app; delete b.file;
+      const inp = h('input.field', { value: b.action.url, placeholder: 'https://api.example.com/... （按下時打這支 API）' });
+      inp.addEventListener('input', () => { b.action.url = inp.value; });
+      const bodyInp = h('textarea.field.ed-text', { placeholder: 'POST 內容（JSON，留空 = GET）' });
+      bodyInp.value = b.action.body || '';
+      bodyInp.addEventListener('input', () => { b.action.body = bodyInp.value; });
+      pane.append(inp, bodyInp);
     } else if (type === 'text') {
       if (b.action.type !== 'text') b.action = { type: 'text', text: '' };
       delete b.app; delete b.file;

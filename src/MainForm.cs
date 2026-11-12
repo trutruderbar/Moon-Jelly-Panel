@@ -97,6 +97,7 @@ namespace JellyPanel
                 return;
             }
             if (m.Msg == Native.WM_CLIPBOARDUPDATE) { Clip.Record(); return; }
+            if (m.Msg == Native.WM_HOTKEY && m.WParam.ToInt64() == 1) { ShowPanel(); return; }
             if (m.Msg == Native.WM_DISPLAYCHANGE)
                 BeginInvoke(new Action(OnDisplaysChanged));
             base.WndProc(ref m);
@@ -106,6 +107,7 @@ namespace JellyPanel
         {
             base.OnShown(e);
             ApplyCorners();
+            Native.AddClipboardFormatListener(Handle); // 剪貼簿歷史與 WebView2 無關，越早掛越好
             if (!WebView2Available())
             {
                 var r = MessageBox.Show(this,
@@ -124,7 +126,10 @@ namespace JellyPanel
                 return;
             }
             Native.AddClipboardFormatListener(Handle);
+            Native.RegisterHotKey(Handle, 1, Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); // Ctrl+Alt+J 呼喚面板
             Remote.Handler = (cmd, arg) => BeginInvoke(new Action(() => RemoteExec(cmd, arg)));
+            GameMode.VolumeGet = () => audio.MasterVolume();
+            GameMode.VolumeSet = (v) => audio.Run(() => { audio.SetVolume("", false, v); return null; });
             StartServices();
         }
 
@@ -134,6 +139,7 @@ namespace JellyPanel
             store.Flush();
             try { audio.Stop(); sys.Stop(); } catch { }
             try { Native.RemoveClipboardFormatListener(Handle); } catch { }
+            try { Native.UnregisterHotKey(Handle, 1); } catch { }
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosing(e);
         }
@@ -239,6 +245,7 @@ namespace JellyPanel
         {
             sys.OnStats = d => PostEvent("stats", d);
             sys.OnProcs = l => PostEvent("procs", l);
+            sys.OnFps = f => PostEvent("fps", new Dictionary<string, object> { { "f", f } });
             audio.OnMeters = PostRaw;
             audio.OnSpectrum = PostRaw;
             audio.OnChanged = d => PostEvent("audio", d);

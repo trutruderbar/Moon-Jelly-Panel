@@ -92,7 +92,7 @@ namespace JellyPanel
                                     string name = Regex.Match(text, "\"name\"\\s+\"([^\"]*)\"").Groups[1].Value;
                                     string state = Regex.Match(text, "\"StateFlags\"\\s+\"(\\d+)\"").Groups[1].Value;
                                     if (string.IsNullOrEmpty(appid) || string.IsNullOrEmpty(name)) continue;
-                                    if (state != "4" && state != "2") continue; // 未安裝/更新中不列
+                                    if (state != "4") continue; // 只列完整安裝的遊戲
                                     list.Add(new Dictionary<string, object>
                                     {
                                         { "appid", appid }, { "name", name }, { "cover", Cover(root, appid) }

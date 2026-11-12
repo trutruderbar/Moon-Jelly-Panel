@@ -29,7 +29,9 @@ namespace JellyPanel
         Nvml nvml;
         GenericGpu ggpu;
         readonly ProcMonitor procs = new ProcMonitor();
+        readonly FpsMonitor fps = new FpsMonitor();
         public ProcMonitor Procs { get { return procs; } }
+        public Action<int> OnFps;
 
         // network
         NetworkInterface[] nics = new NetworkInterface[0];
@@ -47,6 +49,7 @@ namespace JellyPanel
 
         public void Start()
         {
+            fps.OnFps = (f) => { var h = OnFps; if (h != null) { try { h(f); } catch { } } };
             running = true;
             var t = new Thread(Loop) { IsBackground = true, Name = "sysmon" };
             t.Start();
@@ -148,6 +151,11 @@ namespace JellyPanel
                     if (OnStats != null) OnStats(stats);
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
                     TrackForeground();
+                    // F1 全螢幕遊戲偵測 → 自動遊戲模式；同時追蹤遊戲 FPS
+                    int quns;
+                    bool fsGame = Native.SHQueryUserNotificationState(out quns) == 0 && quns == 3; // QUNS_RUNNING_D3D_FULL_SCREEN
+                    GameMode.Auto(fsGame);
+                    fps.Auto(fsGame, Native.GetForegroundWindow());
                 }
                 catch (Exception ex) { Log.Error("sysmon", ex); }
                 tick++;

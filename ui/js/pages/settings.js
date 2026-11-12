@@ -169,6 +169,16 @@ export async function openSettings() {
     value: Number(store.get('alert.gpuTemp') ?? 85), small: true,
     onChange: (v) => store.set('alert.gpuTemp', v),
   });
+  const memSeg = segmented({
+    options: [{ value: 0, label: '關' }, { value: 80, label: '80%' }, { value: 90, label: '90%' }],
+    value: Number(store.get('alert.mem') ?? 90), small: true,
+    onChange: (v) => store.set('alert.mem', v),
+  });
+  const diskSeg = segmented({
+    options: [{ value: 0, label: '關' }, { value: 20, label: '20 GB' }, { value: 10, label: '10 GB' }, { value: 5, label: '5 GB' }],
+    value: Number(store.get('alert.diskGB') ?? 10), small: true,
+    onChange: (v) => store.set('alert.diskGB', v),
+  });
 
   body.append(
     h('div.section-title', '外觀風格'), themeCards(),
@@ -193,6 +203,8 @@ export async function openSettings() {
     row('globe', '延遲測試位址', pingHost),
     h('div.section-title', '警報'),
     row('thermo', 'GPU 溫度警報', tempSeg, '超過門檻時面板會提醒（需要有 GPU 溫度來源）'),
+    row('memory', '記憶體警報', memSeg),
+    row('disk', '磁碟空間警報', diskSeg, '系統碟低於門檻時提醒'),
     h('div.section-title', '手機遙控'),
     row('switchTo', '遙控開關', remoteCtl, '同一個 Wi-Fi 的手機/平板打開網址，就能控制播放、音量、截圖、鎖定'),
     h('div.section-title', '寵物'),
