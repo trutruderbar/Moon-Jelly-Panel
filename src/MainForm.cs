@@ -611,7 +611,9 @@ namespace JellyPanel
         {
             if (yt != null) return;
             MediaService.OwnWebMedia = true;
-            yt = new WebView2 { Visible = false, DefaultBackgroundColor = Color.FromArgb(15, 15, 18) };
+            // A second, hidden WebView2 otherwise takes part in touch routing (WebView2 issue #5371:
+            // WM_POINTER goes to the wrong instance), so it stays disabled whenever it is not on screen.
+            yt = new WebView2 { Visible = false, Enabled = false, DefaultBackgroundColor = Color.FromArgb(15, 15, 18) };
             Controls.Add(yt);
             yt.BringToFront();
             await yt.EnsureCoreWebView2Async(env);
@@ -670,11 +672,14 @@ namespace JellyPanel
             if (!show)
             {
                 // Only hidden: whatever is playing keeps playing while another page is open.
+                // Disabled too: a hidden-but-enabled second WebView2 breaks touch on the panel (WebView2 #5371).
+                if (yt.Enabled) yt.Enabled = false;
                 if (yt.Visible) { yt.Visible = false; NapYtLater(); }
                 return;
             }
             if (ytNap != null) ytNap.Stop();
             ResumeYt();
+            yt.Enabled = true;
             if (ytFull)
             {
                 yt.Bounds = ClientRectangle;

@@ -1,5 +1,5 @@
 // Side dock with a gooey, springy selection blob.
-import { h, loop, fitCanvas, kick, canvasPoint } from '../core/util.js';
+import { h, loop, fitCanvas, kick, canvasPoint, onTap } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { sfx } from '../core/sound.js';
 import { go } from '../core/router.js';
@@ -29,20 +29,23 @@ export function initDock({ onSettings }) {
   const logo = h('div.dock-logo', { title: 'Jelly' }, h('canvas'));
   const rail = h('div.dock-rail', goo, shine, logo);
   const items = {};
+  // Dock buttons react on pointer events (onTap) instead of click: touch sometimes swallows the
+  // synthesized click here, while the page buttons keep their normal click handling.
+  const tapSfx = () => { try { sfx.tap(); } catch { /* audio unavailable */ } };
   for (const [id, ic, label] of PAGES) {
     const b = h('button.dock-item', { dataset: { page: id }, title: label, html: icon(ic) });
-    b.addEventListener('click', () => { sfx.tap(); go(id); });
+    onTap(b, () => { tapSfx(); go(id); });
     rail.appendChild(b);
     items[id] = b;
   }
   rail.appendChild(h('div.dock-spacer'));
   const modeBtn = h('button.dock-item', { title: '全螢幕 / 視窗', html: icon('shrink') });
   const setBtn = h('button.dock-item', { title: '設定', html: icon('gear') });
-  modeBtn.addEventListener('click', async () => {
-    sfx.tap();
+  onTap(modeBtn, async () => {
+    tapSfx();
     try { live.win = await bridge.call('win.mode', { mode: 'toggle' }); live.emit('win', live.win); } catch { /* ignore */ }
   });
-  setBtn.addEventListener('click', () => { sfx.tap(); onSettings(); });
+  onTap(setBtn, () => { tapSfx(); onSettings(); });
   rail.append(h('div.dock-bottom', modeBtn, setBtn));
   dock.appendChild(rail);
 
