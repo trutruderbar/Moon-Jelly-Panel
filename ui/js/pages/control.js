@@ -310,11 +310,14 @@ function powerPane() {
 
 function toolsPane() {
   let listEl, calcVal = '0', mem = 0, lastExpr = '';
+  let loadVersion = 0;
 
   // ---- 剪貼簿歷史：點=貼回、長按=釘選、×=刪除
   const load = async () => {
+    const version = ++loadVersion;
     let items = [];
     try { items = await bridge.call('clip.list'); } catch { items = []; }
+    if (version !== loadVersion) return;
     listEl.replaceChildren(...items.map((it) => {
       const row = it.kind === 'img'
         ? h('button.clip-row' + (it.pin ? '.pinned' : ''), h('img.clip-thumb', { src: 'data:image/jpeg;base64,' + it.thumb }), h('span.clip-meta', '圖片 · ' + it.t), h('span.clip-x', { html: icon('close') }))
@@ -323,19 +326,20 @@ function toolsPane() {
         sfx.pop(1.2);
         squish(row, 0.1);
         try {
-          const ok = await bridge.call('clip.paste', { i: it.i });
+          const ok = await bridge.call('clip.paste', { id: it.id });
           if (ok) toast('已貼回剛剛的視窗', 'paste');
+          else toast('這筆剪貼簿內容已不存在', 'info');
         } catch { toast('貼上失敗', 'xCircle'); }
       });
       onLongPress(row, async () => {
         sfx.tick();
-        await bridge.call('clip.pin', { i: it.i }).catch(() => {});
+        await bridge.call('clip.pin', { id: it.id }).catch(() => {});
         load();
       });
       row.querySelector('.clip-x').addEventListener('click', async (e) => {
         e.stopPropagation();
         sfx.soft();
-        await bridge.call('clip.delete', { i: it.i }).catch(() => {});
+        await bridge.call('clip.delete', { id: it.id }).catch(() => {});
         load();
       });
       return row;
@@ -395,7 +399,7 @@ function toolsPane() {
     update();
   };
   const push = (s) => {
-    if (s === 'C') { calcVal = '0'; lastExpr = ''; }
+    if (s === 'c') { calcVal = '0'; lastExpr = ''; }
     else if (s === 'B') calcVal = calcVal.length > 1 ? calcVal.slice(0, -1) : '0';
     else if (s === '=') {
       try {
@@ -438,6 +442,7 @@ function toolsPane() {
       h('div.card.calc-card', h('div.card-title', h('span', { html: icon('calc') }), h('span', '計算機'), h('span.sp'), h('span.sub', '點結果複製')), hist, disp, funcRow, grid)));
   load();
   bridge.on('ocr', () => load()); // 框選擷取完成後重新整理清單
+  bridge.on('clip', load);
   el.refresh = load;
   return el;
 }

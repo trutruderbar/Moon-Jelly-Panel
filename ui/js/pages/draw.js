@@ -15,6 +15,8 @@ let color = '#1c1c1e', themeColor = true, size = 8, tool = 'pen';
 let drawing = false, last = null, pxScale = 1;
 let undoStack = [], redoStack = [], busy = false;
 let saveTimer = 0, pendingImage = null;
+let bitmapReady = false;
+let dirty = false;
 let swatchEls = [];
 
 const brushColor = () => (themeColor ? (cssVar('--accent') || '#ff6ea2') : color);
@@ -26,22 +28,18 @@ function blank() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-/** Resize the bitmap to the card's device pixels, keeping whatever is drawn (anchored top-left). */
+/** The bitmap keeps its original size; resizing or hiding only changes how it is displayed. */
 function syncSize() {
-  const cw = Math.round(clamp(canvas.clientWidth, 1, 2048) * Math.min(2, window.devicePixelRatio || 1));
-  const ch = Math.round(clamp(canvas.clientHeight, 1, 2048) * Math.min(2, window.devicePixelRatio || 1));
-  if (cw === canvas.width && ch === canvas.height) return;
-  let tmp = null;
-  if (canvas.width > 0 && canvas.height > 0) {
-    tmp = document.createElement('canvas');
-    tmp.width = canvas.width; tmp.height = canvas.height;
-    tmp.getContext('2d').drawImage(canvas, 0, 0);
+  if (canvas.clientWidth < 1 || canvas.clientHeight < 1) return;
+  if (!bitmapReady) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(clamp(canvas.clientWidth, 1, 2048) * dpr);
+    canvas.height = Math.round(clamp(canvas.clientHeight, 1, 2048) * dpr);
+    ctx = canvas.getContext('2d', { willReadFrequently: true });
+    blank();
+    bitmapReady = true;
   }
-  canvas.width = cw; canvas.height = ch;
-  ctx = canvas.getContext('2d', { willReadFrequently: true });
-  blank();
-  if (tmp) ctx.drawImage(tmp, 0, 0);
-  pxScale = canvas.width / Math.max(1, canvas.clientWidth);
+  pxScale = Math.max(canvas.width / canvas.clientWidth, canvas.height / canvas.clientHeight);
   applyPending();
 }
 
@@ -51,7 +49,18 @@ function applyPending() {
   const src = pendingImage;
   pendingImage = null;
   const img = new Image();
-  img.onload = () => { ctx.drawImage(img, 0, 0); };
+  img.onload = () => {
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    ctx = canvas.getContext('2d', { willReadFrequently: true });
+    blank();
+    ctx.drawImage(img, 0, 0);
+    bitmapReady = true;
+    busy = false;
+    syncSize();
+    syncBtns();
+  };
+  img.onerror = () => { busy = false; syncBtns(); toast('上次的畫作無法載入', 'xCircle'); };
   img.src = src;
 }
 
@@ -82,6 +91,7 @@ function restore(blob, done) {
 }
 
 function markDirty() {
+  dirty = true;
   if (hint) { hint.remove(); hint = null; }
   scheduleAutosave(1200);
   syncBtns();
@@ -90,7 +100,9 @@ function markDirty() {
 /** The drawing is sent to the host as a PNG so it survives a restart. */
 function scheduleAutosave(ms) {
   clearTimeout(saveTimer);
+  if (!dirty) return;
   saveTimer = setTimeout(() => {
+    if (busy) { scheduleAutosave(150); return; }
     snapshot((b) => {
       if (!b) return;
       try {
@@ -140,12 +152,16 @@ function redo() {
 
 // ---------------------------------------------------------------- painting
 
-function point(e) {
+function point(e, clampOutside = true) {
   const r = canvas.getBoundingClientRect();
+  const scale = Math.min(r.width / canvas.width, r.height / canvas.height);
+  const x = (e.clientX - r.left - (r.width - canvas.width * scale) / 2) / scale;
+  const y = (e.clientY - r.top - (r.height - canvas.height * scale) / 2) / scale;
+  if (!clampOutside && (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height)) return null;
   // Clamped to the last pixel: an index of width/height would read past the bitmap in floodFill.
   return {
-    x: Math.round(Math.min(canvas.width - 1, Math.max(0, (e.clientX - r.left) * canvas.width / Math.max(1, r.width)))),
-    y: Math.round(Math.min(canvas.height - 1, Math.max(0, (e.clientY - r.top) * canvas.height / Math.max(1, r.height)))),
+    x: Math.round(Math.min(canvas.width - 1, Math.max(0, x))),
+    y: Math.round(Math.min(canvas.height - 1, Math.max(0, y))),
   };
 }
 
@@ -184,14 +200,17 @@ function floodFill(sx, sy, hex) {
   const [fr, fg, fb] = hexToRgb(hex);
   if (Math.abs(sr - fr) < 2 && Math.abs(sg - fg) < 2 && Math.abs(sb - fb) < 2) return;
   const tol = 48 * 48;
+  const visited = new Uint8Array(w * hgt);
   const match = (i) => {
+    if (visited[i / 4]) return false;
     const dr = d[i] - sr, dg = d[i + 1] - sg, db = d[i + 2] - sb;
     return dr * dr + dg * dg + db * db <= tol;
   };
-  const paint = (i) => { d[i] = fr; d[i + 1] = fg; d[i + 2] = fb; d[i + 3] = 255; };
+  const paint = (i) => { visited[i / 4] = 1; d[i] = fr; d[i + 1] = fg; d[i + 2] = fb; d[i + 3] = 255; };
   const stack = [[sx, sy]];
   while (stack.length) {
     const [x0, y] = stack.pop();
+    if (!match((y * w + x0) * 4)) continue;
     let x = x0;
     while (x >= 0 && match((y * w + x) * 4)) x--;
     x++;
@@ -218,7 +237,7 @@ function floodFill(sx, sy, hex) {
 
 function toolBtn(name, ic, title, fn) {
   const b = h('button.jbtn.dtool', { title, html: icon(ic) });
-  b.addEventListener('click', () => { sfx.soft(); fn(); });
+  b.addEventListener('click', () => { if (busy) return; sfx.soft(); fn(); });
   return b;
 }
 
@@ -333,6 +352,7 @@ function buildToolbar(el) {
 
 export default {
   mount(el) {
+    busy = true;
     el.classList.add('draw-page');
     const head = h('div.page-head.draw-bar');
     buildToolbar(head);
@@ -350,8 +370,9 @@ export default {
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary || busy) return;
+      const p = point(e, false);
+      if (!p) return;
       try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-      const p = point(e);
       pushUndo();
       if (tool === 'fill') {
         floodFill(p.x, p.y, brushColor());
@@ -379,11 +400,11 @@ export default {
     canvas.addEventListener('pointercancel', up);
 
     bridge.call('draw.load').then((data) => {
-      if (!data) return;
+      if (!data) { busy = false; syncBtns(); return; }
       if (hint) { hint.remove(); hint = null; }
       pendingImage = 'data:image/png;base64,' + data;
       applyPending();
-    }).catch(() => { /* running outside the host */ });
+    }).catch(() => { busy = false; syncBtns(); });
   },
   show() {
     requestAnimationFrame(() => syncSize());

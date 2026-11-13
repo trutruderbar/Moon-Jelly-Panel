@@ -111,7 +111,7 @@ namespace JellyPanel
                     if (args.Try("k") != code) { Reply(s, 403, "forbidden"); return; }
                     var cmd = args.Try("cmd");
                     if (string.IsNullOrEmpty(cmd)) { Reply(s, 200, Page()); return; }
-                    Dispatch(cmd, args.Try("arg") ?? "");
+                    if (!Dispatch(cmd, args.Try("arg") ?? "")) { Reply(s, 400, "{\"ok\":false}"); return; }
                     Reply(s, 200, "{\"ok\":true}");
                 }
             }
@@ -119,11 +119,29 @@ namespace JellyPanel
         }
 
         /// <summary>白名單：其餘一律忽略。動作丟回 UI 執行緒。</summary>
-        static void Dispatch(string cmd, string arg)
+        static bool Dispatch(string cmd, string arg)
         {
+            switch (cmd)
+            {
+                case "media":
+                    if (arg != "volup" && arg != "voldown" && arg != "volmute" && arg != "playpause" && arg != "prev" && arg != "next") return false;
+                    break;
+                case "volume":
+                    double v;
+                    if (!double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v)
+                        || double.IsNaN(v) || double.IsInfinity(v) || v < 0 || v > 1) return false;
+                    break;
+                case "sleep":
+                    int min;
+                    if (!int.TryParse(arg, out min) || min < 0 || min > 720) return false;
+                    break;
+                case "shot": case "lock": break;
+                default: return false;
+            }
             var f = Handler;
-            if (f == null) return;
-            try { f(cmd, arg); } catch (Exception ex) { Log.Error("remote-cmd", ex); }
+            if (f == null) return false;
+            try { f(cmd, arg); return true; }
+            catch (Exception ex) { Log.Error("remote-cmd", ex); return false; }
         }
 
         static string Page()
@@ -139,7 +157,7 @@ background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.06));b
 #vol{width:min(80vw,420px);height:36px;accent-color:#ff6ea2}.lbl{font-size:13px;opacity:.7}
 </style><h1>🍒 <b>Jelly Panel</b> 遙控</h1>
 <div class=""row""><button class=""btn"" onclick=""m('prev')"">⏮</button><button class=""btn"" onclick=""m('playpause')"">⏯</button><button class=""btn"" onclick=""m('next')"">⏭</button></div>
-<div class=""row""><button class=""btn"" onclick=""m('volmute')"">🔊</button><button class=""btn sm"" onclick=""m('shot')"">📷</button><button class=""btn sm"" onclick=""m('lock')"">🔒</button></div>
+<div class=""row""><button class=""btn"" onclick=""m('volmute')"">🔊</button><button class=""btn sm"" onclick=""q('shot')"">📷</button><button class=""btn sm"" onclick=""q('lock')"">🔒</button></div>
 <label class=""lbl"">音量<input id=""vol"" type=""range"" min=""0"" max=""1"" step=""0.01"" oninput=""v(this.value)""></label>
 <div class=""row""><button class=""btn sm"" onclick=""s(30)"">睡 30 分</button><button class=""btn sm"" onclick=""s(60)"">睡 1 時</button><button class=""btn sm"" onclick=""s(0)"">取消</button></div>
 <p class=""lbl"">這頁只在同一個 Wi-Fi 下有效</p>
@@ -149,7 +167,8 @@ function m(k){q('media',k)}function v(x){q('volume',x)}function s(x){q('sleep',x
 
         static void Reply(NetworkStream s, int code, string body)
         {
-            var head = "HTTP/1.1 " + code + " OK\r\nContent-Type: text/" + (body.StartsWith("<") ? "html" : "plain") + "; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n\r\n";
+            var reason = code == 200 ? "OK" : code == 403 ? "Forbidden" : "Bad Request";
+            var head = "HTTP/1.1 " + code + " " + reason + "\r\nContent-Type: text/" + (body.StartsWith("<") ? "html" : "plain") + "; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n\r\n";
             var bytes = Encoding.UTF8.GetBytes(head + body);
             try { s.Write(bytes, 0, bytes.Length); } catch { }
         }

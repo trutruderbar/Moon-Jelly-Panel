@@ -65,7 +65,7 @@ namespace JellyPanel
                     return Task.FromResult<object>(new Dictionary<string, object>
                     {
                         { "settings", store.All() }, { "win", WinState() }, { "albumRoot", album.Root },
-                        { "autostarted", Program.AutoStarted }, { "version", typeof(Program).Assembly.GetName().Version.ToString(2) }
+                        { "autostarted", Program.AutoStarted }, { "version", typeof(Program).Assembly.GetName().Version.ToString(3) }
                     });
                 case "app.quit": BeginInvoke(new Action(Close)); return Done;
                 case "app.log": Log.Info("js: " + Json.Str(a, "msg", "")); return Done;
@@ -289,17 +289,16 @@ namespace JellyPanel
                     }
                 case "clip.paste":
                     {
-                        int i = (int)Json.Num(a, "i", -1);
-                        bool ok = Clip.Put(i);
+                        bool ok = Clip.Put(Json.Str(a, "id"));
                         if (ok) { FocusExternalForKeys(); SystemControl.SendCombo(new object[] { "ctrl", "V" }); }
                         return Task.FromResult<object>(ok);
                     }
                 case "clip.pin":
-                    return Task.FromResult<object>(Clip.Pin((int)Json.Num(a, "i", -1)));
+                    return Task.FromResult<object>(Clip.Pin(Json.Str(a, "id")));
                 case "clip.delete":
-                    return Task.FromResult<object>(Clip.Delete((int)Json.Num(a, "i", -1)));
+                    return Task.FromResult<object>(Clip.Delete(Json.Str(a, "id")));
                 case "clip.clear":
-                    return Task.Run(() => (object)Clip.Clear());
+                    return Task.FromResult<object>(Clip.Clear());
                 case "clip.addImage":
                     Clip.AddImage(Json.Str(a, "data"));
                     return Done;

@@ -1,0 +1,26 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+Push-Location $root
+try {
+    & node --test (Join-Path $PSScriptRoot 'ui.cjs')
+    if ($LASTEXITCODE -ne 0) { throw 'UI regressions failed' }
+
+    # Compile the production classes against in-memory Windows substitutes.
+    # No real clipboard, registry, power settings, sleep, or listening socket is used.
+    $testOut = Join-Path $env:TEMP ('JellyPanel-tests-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $testOut | Out-Null
+    $game = [IO.File]::ReadAllText((Join-Path $root 'src\GameMode.cs'))
+    $game = $game.Replace('using Microsoft.Win32;', 'using Registry = TestPlatform.Registry; using RegistryValueKind = TestPlatform.RegistryValueKind;')
+    [IO.File]::WriteAllText((Join-Path $testOut 'GameMode.cs'), $game)
+    $clip = [IO.File]::ReadAllText((Join-Path $root 'src\ClipboardHistory.cs'))
+    $clip = $clip.Replace('using System.Windows.Forms;', 'using Clipboard = TestPlatform.Clipboard;')
+    [IO.File]::WriteAllText((Join-Path $testOut 'ClipboardHistory.cs'), $clip)
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /noconfig /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
+        ('/out:' + (Join-Path $testOut 'NativeTests.exe')) `
+        (Join-Path $testOut 'GameMode.cs') (Join-Path $testOut 'ClipboardHistory.cs') `
+        (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $PSScriptRoot 'native.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Compiling native regressions failed' }
+    & (Join-Path $testOut 'NativeTests.exe') $testOut
+    if ($LASTEXITCODE -ne 0) { throw 'Native regressions failed' }
+} finally { Pop-Location }

@@ -17,11 +17,17 @@ namespace JellyPanel
     /// </summary>
     static class Clip
     {
-        sealed class Item { public string Text; public byte[] Png; public DateTime T; public bool Pin; }
+        sealed class Item { public readonly string Id = Guid.NewGuid().ToString("N"); public string Text; public byte[] Png; public DateTime T; public bool Pin; }
         static readonly object gate = new object();
         static readonly List<Item> items = new List<Item>();
-        static string lastText;
         static bool suppress; // 放回剪貼簿時不要再記錄自己
+        public static Action OnChanged;
+
+        static void Changed()
+        {
+            var h = OnChanged;
+            if (h != null) h();
+        }
 
         public const int Max = 20;
 
@@ -35,19 +41,6 @@ namespace JellyPanel
                 if (Clipboard.ContainsText())
                 {
                     text = Clipboard.GetText();
-                    lock (gate)
-                    {
-                        if (text == lastText) return;
-                        // 已釘選或已存在的相同內容：移到最上面而不是重複新增
-                        var found = items.FindIndex((x) => x.Text == text);
-                        if (found >= 0)
-                        {
-                            var it = items[found];
-                            items.RemoveAt(found);
-                            items.Insert(0, it);
-                            return;
-                        }
-                    }
                 }
                 else if (Clipboard.ContainsImage())
                 {
@@ -60,10 +53,15 @@ namespace JellyPanel
                 else return;
                 lock (gate)
                 {
-                    if (text != null) lastText = text;
-                    items.Insert(0, new Item { Text = text, Png = png, T = DateTime.Now });
+                    var found = text == null ? -1 : items.FindIndex(x => x.Text == text);
+                    if (found == 0) return;
+                    var it = found >= 0 ? items[found] : new Item { Text = text, Png = png };
+                    if (found >= 0) items.RemoveAt(found);
+                    it.T = DateTime.Now;
+                    items.Insert(0, it);
                     Evict();
                 }
+                Changed();
             }
             catch { /* clipboard busy — the next change will record */ }
         }
@@ -119,39 +117,47 @@ namespace JellyPanel
             finally { suppress = false; }
             lock (gate)
             {
-                lastText = text;
                 var found = items.FindIndex((x) => x.Text == text);
-                if (found >= 0) { var it = items[found]; items.RemoveAt(found); items.Insert(0, it); }
+                if (found >= 0) { var it = items[found]; it.T = DateTime.Now; items.RemoveAt(found); items.Insert(0, it); }
                 else { items.Insert(0, new Item { Text = text, T = DateTime.Now }); Evict(); }
             }
+            Changed();
         }
 
         /// <summary>釘選／取消釘選：釘選的項目不會被淘汰。</summary>
-        public static bool Pin(int i)
+        public static bool Pin(string id)
         {
+            bool pin;
             lock (gate)
             {
-                if (i < 0 || i >= items.Count) return false;
-                items[i].Pin = !items[i].Pin;
-                return items[i].Pin;
+                var it = items.Find(x => x.Id == id);
+                if (it == null) return false;
+                pin = it.Pin = !it.Pin;
             }
+            Changed();
+            return pin;
         }
 
-        /// <summary>刪除第 i 筆。</summary>
-        public static bool Delete(int i)
+        /// <summary>依固定 ID 刪除，清單重新排序不會指向另一筆。</summary>
+        public static bool Delete(string id)
         {
             lock (gate)
             {
-                if (i < 0 || i >= items.Count) return false;
+                int i = items.FindIndex(x => x.Id == id);
+                if (i < 0) return false;
                 items.RemoveAt(i);
-                return true;
             }
+            Changed();
+            return true;
         }
 
         /// <summary>清空所有未釘選的項目，回傳刪除數量。</summary>
         public static int Clear()
         {
-            lock (gate) return items.RemoveAll((x) => !x.Pin);
+            int n;
+            lock (gate) n = items.RemoveAll((x) => !x.Pin);
+            if (n > 0) Changed();
+            return n;
         }
 
         /// <summary>把一張圖片（base64 PNG）加進歷史（給全螢幕截圖用）。</summary>
@@ -173,6 +179,7 @@ namespace JellyPanel
                 items.Insert(0, new Item { Png = png, T = DateTime.Now });
                 Evict();
             }
+            Changed();
         }
 
         static byte[] DecodePng(string base64)
@@ -196,7 +203,7 @@ namespace JellyPanel
                 for (int i = 0; i < items.Count; i++)
                 {
                     var it = items[i];
-                    var o = new Dictionary<string, object> { { "i", i }, { "kind", it.Png != null ? "img" : "text" }, { "t", it.T.ToString("HH:mm") }, { "pin", it.Pin } };
+                    var o = new Dictionary<string, object> { { "id", it.Id }, { "kind", it.Png != null ? "img" : "text" }, { "t", it.T.ToString("HH:mm") }, { "pin", it.Pin } };
                     if (it.Text != null) o["text"] = it.Text.Length > 600 ? it.Text.Substring(0, 600) : it.Text;
                     if (it.Png != null) o["thumb"] = Thumb(it.Png);
                     list.Add(o);
@@ -221,17 +228,18 @@ namespace JellyPanel
             catch { return null; }
         }
 
-        /// <summary>把第 i 筆放回剪貼簿（必須在 STA 執行緒；貼回動作由 Bridge 負責送 Ctrl+V）。放回時不重複記錄，並移到最上面。</summary>
-        public static bool Put(int i)
+        /// <summary>依固定 ID 放回剪貼簿（STA）；Bridge 負責送 Ctrl+V。</summary>
+        public static bool Put(string id)
         {
             Item it;
-            lock (gate) it = i >= 0 && i < items.Count ? items[i] : null;
+            lock (gate) it = items.Find(x => x.Id == id);
             if (it == null) return false;
             suppress = true;
             try
             {
                 if (it.Text != null) Clipboard.SetText(it.Text);
-                else using (var ms = new MemoryStream(it.Png)) Clipboard.SetImage(new Bitmap(ms));
+                else using (var ms = new MemoryStream(it.Png))
+                    using (var img = new Bitmap(ms)) Clipboard.SetImage(img);
             }
             catch { return false; }
             finally { suppress = false; }
@@ -240,6 +248,7 @@ namespace JellyPanel
                 items.Remove(it);
                 items.Insert(0, it);
             }
+            Changed();
             return true;
         }
     }

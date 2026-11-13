@@ -108,7 +108,6 @@ namespace JellyPanel
         [DllImport("user32.dll")] public static extern bool ExitWindowsEx(uint flags, uint reason);
         [DllImport("powrprof.dll")] public static extern bool SetSuspendState(bool hibernate, bool force, bool disableWake);
         [DllImport("powrprof.dll")] public static extern uint PowerGetEffectiveOverlayScheme(out Guid g);
-        [DllImport("powrprof.dll")] public static extern uint PowerReadActiveScheme(IntPtr root, out Guid scheme);
         [DllImport("powrprof.dll")] public static extern uint PowerSetActiveOverlayScheme(Guid g);
         [DllImport("powrprof.dll")] public static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr guid);
         [DllImport("powrprof.dll")] public static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);

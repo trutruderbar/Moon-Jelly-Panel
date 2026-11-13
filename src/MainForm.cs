@@ -39,6 +39,7 @@ namespace JellyPanel
 
         public MainForm()
         {
+            GameMode.Recover();
             Text = "Jelly Panel";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             FormBorderStyle = FormBorderStyle.None;
@@ -107,6 +108,7 @@ namespace JellyPanel
         {
             base.OnShown(e);
             ApplyCorners();
+            Clip.OnChanged = () => PostEvent("clip", null);
             Native.AddClipboardFormatListener(Handle); // 剪貼簿歷史與 WebView2 無關，越早掛越好
             if (!WebView2Available())
             {
@@ -128,17 +130,28 @@ namespace JellyPanel
             Native.AddClipboardFormatListener(Handle);
             Native.RegisterHotKey(Handle, 1, Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); // Ctrl+Alt+J 呼喚面板
             Remote.Handler = (cmd, arg) => BeginInvoke(new Action(() => RemoteExec(cmd, arg)));
-            GameMode.VolumeGet = () => audio.MasterVolume();
-            GameMode.VolumeSet = (v) => audio.Run(() => { audio.SetVolume("", false, v); return null; });
+            GameMode.VolumeGet = () =>
+            {
+                var task = audio.Run(() => (object)audio.MasterVolume());
+                if (!task.Wait(2000)) throw new TimeoutException("讀取音量逾時");
+                return Convert.ToDouble(task.Result);
+            };
+            GameMode.VolumeSet = (v) =>
+            {
+                var task = audio.Run(() => { audio.SetVolume("", false, v); return null; });
+                if (!task.Wait(2000)) throw new TimeoutException("還原音量逾時");
+            };
             StartServices();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            GameMode.Stop(); // Restore before the audio worker exits; Auto() can no longer reopen it.
             SaveBounds();
             store.Flush();
             try { audio.Stop(); sys.Stop(); } catch { }
             try { Native.RemoveClipboardFormatListener(Handle); } catch { }
+            Clip.OnChanged = null;
             try { Native.UnregisterHotKey(Handle, 1); } catch { }
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             base.OnFormClosing(e);

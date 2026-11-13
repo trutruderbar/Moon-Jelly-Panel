@@ -188,13 +188,15 @@ namespace JellyPanel
         public static void SetPlan(string id)
         {
             var g = new Guid(id);
-            Native.PowerSetActiveScheme(IntPtr.Zero, ref g);
+            var error = Native.PowerSetActiveScheme(IntPtr.Zero, ref g);
+            if (error != 0) throw new System.ComponentModel.Win32Exception((int)error);
         }
 
         public static void SetOverlay(string mode)
         {
             var g = mode == "efficiency" ? OverlayEfficiency : mode == "performance" ? OverlayPerformance : Guid.Empty;
-            Native.PowerSetActiveOverlayScheme(g);
+            var error = Native.PowerSetActiveOverlayScheme(g);
+            if (error != 0) throw new System.ComponentModel.Win32Exception((int)error);
         }
 
         // ------------------------------------------------------------------ launching

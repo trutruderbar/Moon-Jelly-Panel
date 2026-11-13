@@ -118,6 +118,7 @@ async function boot() {
   initFocusBridge();
   await initLive(init);
   initDock({ onSettings: () => import('./pages/settings.js').then((m) => m.openSettings()) });
+  live.on('pageerror', () => toast('頁面載入失敗，請再試一次', 'xCircle'));
   initStandby();
   initIdleGovernor();
   go('home');
