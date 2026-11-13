@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.4.3.0 — 2026-11-14
+
+- Use the real Windows browser identity instead of spoofing Android. Route legacy mobile YouTube URLs to the desktop site while preserving video IDs, playlists, queries and fragments. Disable accidental pinch magnification and swipe history navigation.
+- Make YouTube vertical touch scrolling follow finger movement without a release fling. Scroll the nearest overflow container, including comments, clamp at its boundaries, and clear interrupted/multi-touch gestures. Preserve taps, horizontal carousels, text input and video-player controls. Other sites keep their scrolling behavior.
+- Bound YouTube community-post images to 48% of the viewport height (up to 420 px). Keep enabled caption overlays above the player without forcing disabled subtitles to appear.
+- Wait for shared embedded-browser initialization on concurrent layout requests; allow retry after initialization failure.
+
+Validation: 37 JavaScript tests and 182 native checks. Both WebView2 smoke modes exercise real Chromium touch gestures against offline YouTube-origin fixtures, nested scrolling, a loaded 2000-pixel image, CC toggling and fullscreen-sized native bounds. Chromium denied the fullscreen API in the invisible helper, so its actual user-triggered transition remains a device check. An optional online probe loaded a public YouTube video, received subtitle data and verified visible caption text; the captured frame was visually checked. Physical touch and all videos/sites are not exhaustively covered.
+
 ## 1.4.2.0 — 2026-11-14
 
 - Replace Windows.Graphics.Capture frame-arrival counting with PresentMon 2.6.0 process Present timing. The old counter measured capture delivery and could track monitor cadence instead of game performance.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -35,7 +36,18 @@ namespace JellyPanel
   }, 60000);
 })();";
 
-        async Task EnsureYt()
+        Task ytInit;
+        Task EnsureYt()
+        {
+            if (ytInit != null && (ytInit.IsFaulted || ytInit.IsCanceled))
+            {
+                bool wanted = ytWanted; DisposeYt(false); ytInit = null; ytWanted = wanted;
+            }
+            if (ytInit == null) ytInit = InitYt();
+            return ytInit;
+        }
+
+        async Task InitYt()
         {
             if (yt != null) return;
             MediaService.OwnWebMedia = true;
@@ -44,27 +56,36 @@ namespace JellyPanel
             yt = new WebView2 { Visible = false, Enabled = false, DefaultBackgroundColor = Color.FromArgb(15, 15, 18) };
             Controls.Add(yt);
             yt.BringToFront();
-            await yt.EnsureCoreWebView2Async(env);
-            var c = yt.CoreWebView2;
+            var view = yt;
+            await view.EnsureCoreWebView2Async(env);
+            if (yt != view || view.IsDisposed) return;
+            var c = view.CoreWebView2;
             var s = c.Settings;
-            var major = (env.BrowserVersionString ?? "150").Split('.')[0];
-            s.UserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Mobile Safari/537.36";
+            // Keep the real Windows UA and client hints consistent. Android spoofing selects
+            // mobile layouts and players that do not match this desktop WebView2.
             s.AreDefaultContextMenusEnabled = false;
             s.AreDevToolsEnabled = false;
             s.IsStatusBarEnabled = false;
             s.IsZoomControlEnabled = false;
-            s.IsSwipeNavigationEnabled = true;
+            s.IsPinchZoomEnabled = false;
+            s.IsSwipeNavigationEnabled = false;
+            view.ZoomFactor = 1;
             c.NewWindowRequested += (o, a) =>
             {
                 a.Handled = true;
                 // The panel is the browser: a pop-up or target=_blank just navigates this view.
                 Uri u;
-                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) c.Navigate(a.Uri);
+                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https")) c.Navigate(BrowserPolicy.DesktopUrl(a.Uri));
                 else OpenExternal(a.Uri);
             };
             c.HistoryChanged += (o, a) => PostYtState();
             c.DocumentTitleChanged += (o, a) => PostYtState();
-            c.NavigationStarting += (o, a) => { ytLoading = true; PostYtState(); };
+            c.NavigationStarting += (o, a) =>
+            {
+                var address = BrowserPolicy.DesktopUrl(a.Uri);
+                if (address != a.Uri) { a.Cancel = true; c.Navigate(address); return; }
+                ytLoading = true; PostYtState();
+            };
             c.NavigationCompleted += (o, a) => { ytLoading = false; RememberBrowserUrl(); PostYtState(); };
             c.ContainsFullScreenElementChanged += (o, a) => { ytFull = c.ContainsFullScreenElement; LayoutYt(); PostYtState(); };
             c.WebMessageReceived += (o, a) =>
@@ -75,10 +96,11 @@ namespace JellyPanel
                 else if (m == "blur") SetInputMode(false);
                 else if (m == "touch") PostEvent("activity", null);
             };
-            await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript);
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-page.js")));
+            if (yt != view || view.IsDisposed) return;
             var lastUrl = store.GetString("browser.lastUrl", YtHome);
             Uri last;
-            c.Navigate(Uri.TryCreate(lastUrl, UriKind.Absolute, out last) && (last.Scheme == "http" || last.Scheme == "https") ? last.AbsoluteUri : YtHome);
+            c.Navigate(Uri.TryCreate(lastUrl, UriKind.Absolute, out last) && (last.Scheme == "http" || last.Scheme == "https") ? BrowserPolicy.DesktopUrl(last.AbsoluteUri) : YtHome);
         }
 
         void RememberBrowserUrl()
@@ -176,6 +198,7 @@ namespace JellyPanel
             }
             catch (Exception ex) { Log.Error("yt-dispose", ex); }
             yt = null;
+            ytInit = null;
             ytFull = false;
             ytWanted = false;
             MediaService.OwnWebMedia = false;

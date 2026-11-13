@@ -183,6 +183,90 @@ test('FPS shows only live PresentMon data and always keeps monitor Hz separate',
   for (const invalid of [0, -1, NaN, Infinity, '144']) assert.equal(view(invalid, live, 144).value, '—');
 });
 
+function browserPage(hostname = 'www.youtube.com') {
+  const events = {}, styles = [], moves = [];
+  const root = { scrollTop: 0, scrollLeft: 0, scrollHeight: 4000, clientHeight: 500, appendChild: s => styles.push(s) };
+  root.scrollTo = p => { root.scrollTop = p.top; moves.push(p); };
+  const target = { parentElement: root, closest: () => null, scrollHeight: 0, clientHeight: 0 };
+  const document = { documentElement: root, scrollingElement: root, getElementById: () => null, createElement: () => ({}), addEventListener(name, fn, options) { events[name] = { fn, options }; } };
+  const win = {}; win.top = win;
+  const ctx = vm.createContext({ window: win, location: { hostname }, document, getComputedStyle: el => ({ overflowY: el.overflowY || 'visible' }) });
+  vm.runInContext(read('ui/js/browser-page.js'), ctx);
+  const touch = (x, y, id = 1) => ({ clientX: x, clientY: y, identifier: id });
+  const fire = (name, x, y, extra = {}) => {
+    let prevented = false;
+    const e = { target, touches: [touch(x, y)], cancelable: true, preventDefault() { prevented = true; }, ...extra };
+    events[name].fn(e);
+    return prevented;
+  };
+  return { events, styles, root, target, moves, touch, fire };
+}
+
+test('YouTube direct scrolling follows the finger and ends without a fling', () => {
+  const b = browserPage();
+  b.fire('touchstart', 100, 300);
+  assert.equal(b.fire('touchmove', 100, 260), true);
+  assert.equal(b.root.scrollTop, 40);
+  b.fire('touchmove', 100, 220);
+  assert.equal(b.root.scrollTop, 80);
+  b.fire('touchend', 100, 220, { touches: [] });
+  b.fire('touchmove', 100, 0);
+  assert.equal(b.root.scrollTop, 80);
+  assert.equal(b.events.touchmove.options.passive, false);
+  assert.equal(b.moves.length, 2);
+  assert.equal(b.moves[0].behavior, 'instant');
+});
+
+test('YouTube scroll uses a nested comments panel and clamps at its boundary', () => {
+  const b = browserPage();
+  const panel = { overflowY: 'auto', parentElement: b.root, scrollHeight: 500, clientHeight: 200, scrollTop: 250, scrollLeft: 0, scrollTo(p) { this.scrollTop = p.top; } };
+  b.target.parentElement = panel;
+  b.fire('touchstart', 100, 300);
+  b.fire('touchmove', 100, 0);
+  assert.equal(panel.scrollTop, 300);
+  assert.equal(b.root.scrollTop, 0);
+});
+
+test('YouTube preserves taps, horizontal carousels, player controls and multi-touch', () => {
+  const b = browserPage();
+  b.fire('touchstart', 100, 100);
+  assert.equal(b.fire('touchmove', 101, 102), false);
+  b.fire('touchend', 101, 102, { touches: [] });
+  b.fire('touchstart', 100, 100);
+  assert.equal(b.fire('touchmove', 170, 90), false);
+  assert.equal(b.fire('touchmove', 170, 20), false);
+  b.target.closest = () => ({});
+  b.fire('touchstart', 100, 100);
+  assert.equal(b.fire('touchmove', 100, 20), false);
+  b.target.closest = () => null;
+  b.fire('touchstart', 100, 100);
+  b.fire('touchmove', 100, 20, { touches: [b.touch(100, 20), b.touch(120, 20, 2)] });
+  b.fire('touchmove', 100, 0);
+  assert.equal(b.moves.length, 0);
+});
+
+test('cancelled or noncancelable YouTube gestures do not leave scrolling active', () => {
+  for (const how of ['touchcancel', 'native']) {
+    const b = browserPage();
+    b.fire('touchstart', 100, 100);
+    if (how === 'native') b.fire('touchmove', 100, 50, { cancelable: false });
+    else b.fire('touchcancel', 100, 100, { touches: [] });
+    b.fire('touchmove', 100, 0);
+    assert.equal(b.moves.length, 0);
+  }
+});
+
+test('browser touch and layout overrides are restricted to YouTube', () => {
+  for (const host of ['example.com', 'youtube.com.evil.test', 'notyoutube.com']) {
+    const b = browserPage(host);
+    assert.deepEqual(Object.keys(b.events), []);
+    assert.equal(b.styles.length, 0);
+  }
+  const b = browserPage();
+  assert.equal(b.styles.length, 1);
+  assert.match(b.styles[0].textContent, /ytd-backstage-image-renderer/);
+});
+
 test('a slow first visit cannot leave the previous page visible after another navigation', async () => {
   const r = router(), home = counts(), monitor = counts(), media = counts();
   let release;

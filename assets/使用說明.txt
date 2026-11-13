@@ -76,6 +76,9 @@ Jelly Panel 果凍控制面板
   設定中的「遊戲 / 前景程式 FPS」可獨立關閉。工具不會擷取遊戲影像、安裝服務或自動要求提權。
   PresentMon 來源：https://github.com/GameTechDev/PresentMon （MIT，授權在 presentmon/LICENSE.txt）
 ・任何時候按 Ctrl+Alt+J 可以把面板叫到前景。
+・內嵌瀏覽器使用 Windows 桌面版網站，舊的 m.youtube.com 連結會自動改開桌面版。
+  YouTube 頁面與留言區的垂直捲動採跟手模式，放開即停止；播放器控制與橫向圖片滑動維持網站原本操作。
+  社群貼文圖片限制在視窗高度約一半，避免單張圖片占滿整頁；字幕使用桌面版播放器。
 ・睡眠計時器最後兩分鐘會把音量慢慢降下來再睡。
 
 

@@ -11,15 +11,15 @@ import * as bridge from '../core/bridge.js';
 let frame, btns = {}, active = false, timer = 0, loading, urlInput, quick;
 const BM_DEFAULT = [
   { n: 'Google', u: 'https://www.google.com/' },
-  { n: 'YouTube', u: 'https://m.youtube.com/' },
-  { n: '訂閱內容', u: 'https://m.youtube.com/feed/subscriptions' },
-  { n: '媒體庫', u: 'https://m.youtube.com/feed/library' },
+  { n: 'YouTube', u: 'https://www.youtube.com/' },
+  { n: '訂閱內容', u: 'https://www.youtube.com/feed/subscriptions' },
+  { n: '媒體庫', u: 'https://www.youtube.com/feed/library' },
 ];
 const bookmarks = () => {
   let b = store.get('browser.bookmarks');
   if (!Array.isArray(b)) { b = BM_DEFAULT; store.set('browser.bookmarks', b); }
   // 舊版預設沒有 YouTube 捷徑：補一個在 Google 後面
-  if (!b.some((x) => /youtube\.com\/?($|\?)/i.test(x.u || ''))) { b.splice(1, 0, { n: 'YouTube', u: 'https://m.youtube.com/' }); store.set('browser.bookmarks', b); }
+  if (!b.some((x) => /youtube\.com\/?($|\?)/i.test(x.u || ''))) { b.splice(1, 0, { n: 'YouTube', u: 'https://www.youtube.com/' }); store.set('browser.bookmarks', b); }
   return b;
 };
 

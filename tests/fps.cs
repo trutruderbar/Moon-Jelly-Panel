@@ -11,6 +11,9 @@ namespace JellyPanel
     {
         static void FpsSettings()
         {
+            Check(BrowserPolicy.DesktopUrl("https://m.youtube.com/watch?v=123&list=456#t=10") == "https://www.youtube.com/watch?v=123&list=456#t=10", "mobile YouTube links must preserve video, playlist and fragment in desktop mode");
+            foreach (var other in new[] { "https://www.youtube.com/watch?v=x", "https://m.youtube.com.evil.test/", "https://example.com/m.youtube.com", "about:blank" })
+                Check(BrowserPolicy.DesktopUrl(other) == other, "desktop routing must not change unrelated addresses");
             var now = DateTime.UtcNow;
             var reader = new PresentFrameReader(42);
             reader.Add("Application,ProcessID,SwapChainAddress,TimeInSeconds,MsBetweenPresents", now);

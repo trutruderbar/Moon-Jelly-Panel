@@ -25,7 +25,7 @@ try {
         (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $root 'src\RemoteAccess.cs') `
         (Join-Path $root 'src\DataFiles.cs') (Join-Path $root 'src\Store.cs') (Join-Path $root 'src\Notes.cs') (Join-Path $root 'src\Doodle.cs') `
         (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $root 'src\Backup.cs') (Join-Path $root 'src\Diagnostics.cs') `
-        (Join-Path $root 'src\FpsMonitor.cs') (Join-Path $root 'src\PresentFrameReader.cs') `
+        (Join-Path $root 'src\FpsMonitor.cs') (Join-Path $root 'src\PresentFrameReader.cs') (Join-Path $root 'src\BrowserPolicy.cs') `
         (Join-Path $PSScriptRoot 'native.cs') (Join-Path $PSScriptRoot 'backup.cs') (Join-Path $PSScriptRoot 'fps.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling native regressions failed' }
     & (Join-Path $testOut 'NativeTests.exe') $testOut
