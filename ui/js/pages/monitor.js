@@ -9,6 +9,7 @@ import { segmented, sheet, holdButton, toast, emptyState, bar } from '../ui/comp
 import { spark, ringSvg, setRing } from '../ui/chart.js';
 import { visualizer } from '../ui/visualizer.js';
 import { appsPane } from './monitor.apps.js';
+import { fpsView } from '../ui/fps.js';
 
 let root, panes = {}, tab, subs = { procs: null, ping: null, meters: null };
 
@@ -81,14 +82,18 @@ function gpuCard() {
   const vramRow = h('div.meter-row', h('div.row.sp', h('span.stat-k', '顯示記憶體'), vramT), vram);
   const powerRow = h('div.meter-row', h('div.row.sp', h('span.stat-k', '功耗'), powerT), power);
   const clkS = statLine('核心', clk), mclkS = statLine('記憶體', mclk), fanS = statLine('風扇', fan), encS = statLine('編碼 / 解碼', enc);
+  const frameValue = h('b.num'), frameRow = statLine('程式 FPS', frameValue);
   const el = h('div.card.mon-card', { style: { gridArea: 'gpu' } },
     h('div.card-title', h('span', { html: icon('gpu') }), name),
-    h('div.mon-top', ring, h('div.mon-side', tempRow, vramRow, powerRow, h('div.stats4', clkS, mclkS, fanS, encS))),
+    h('div.mon-top', ring, h('div.mon-side', tempRow, vramRow, powerRow, h('div.stats4', clkS, mclkS, fanS, encS), frameRow)),
     canvas);
   const ch = spark(canvas, { colors: ['--accent', '--warn'], max: 100, points: 90 });
   const show = (node, on) => { node.style.display = on ? '' : 'none'; };
   el.setStatic = (s) => { const g = s.gpus && s.gpus[0]; name.textContent = g ? g.name : 'GPU'; };
   el.update = (s) => {
+    const frame = fpsView(live.fps, live.fpsInfo, s.hz);
+    frameValue.textContent = frame.active ? frame.value : frame.label;
+    frameRow.title = frame.title;
     const g = s.gpu && s.gpu[0];
     if (!g) return;
     el.querySelector('.ring-val').innerHTML = `${g.util ?? 0}<span class="unit">%</span>`;
@@ -106,10 +111,9 @@ function gpuCard() {
     show(clkS, g.clock != null); clk.textContent = g.clock + ' MHz';
     show(mclkS, g.memClock != null); mclk.textContent = g.memClock + ' MHz';
     show(fanS, g.fan != null); fan.textContent = g.fan + '%';
-    // 編碼/解碼欄在沒有 NVIDIA 資料時改顯示遊戲 FPS
     const hasEnc = g.enc != null;
-    show(encS, hasEnc || live.fps > 0);
-    enc.textContent = hasEnc ? `${g.enc}% / ${g.dec ?? 0}%` : (live.fps > 0 ? `≈ FPS ${live.fps}` : '');
+    show(encS, hasEnc);
+    enc.textContent = hasEnc ? `${g.enc}% / ${g.dec ?? 0}%` : '';
     ch.draw(g.temp != null ? [live.hist.gpu, live.hist.gpuTemp] : [live.hist.gpu]);
   };
   return el;

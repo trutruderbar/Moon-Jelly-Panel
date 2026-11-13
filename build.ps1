@@ -9,6 +9,7 @@ $wm = Join-Path $env:WINDIR 'System32\WinMetadata'
 $gac = Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL'
 $lib = Join-Path $root 'lib'
 $wv2 = '1.0.4314.35'
+& (Join-Path $root 'fetch-presentmon.ps1')
 
 if (-not (Test-Path (Join-Path $lib 'Microsoft.Web.WebView2.Core.dll'))) {
     Write-Host "Downloading WebView2 SDK $wv2 from nuget.org..."
@@ -55,6 +56,10 @@ foreach ($process in $running) {
 if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }
 
 Copy-Item (Join-Path $lib '*.dll') $out -Force
+$pmOut = Join-Path $out 'presentmon'
+New-Item -ItemType Directory -Force $pmOut | Out-Null
+Copy-Item (Join-Path $lib 'presentmon\PresentMon.exe') (Join-Path $pmOut 'PresentMon.exe') -Force
+Copy-Item (Join-Path $root 'assets\PresentMon-LICENSE.txt') (Join-Path $pmOut 'LICENSE.txt') -Force
 robocopy (Join-Path $root 'ui') (Join-Path $out 'ui') /MIR /NJH /NJS /NFL /NDL /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'Copying ui failed' }
 $global:LASTEXITCODE = 0

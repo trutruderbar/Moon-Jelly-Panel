@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+& (Join-Path $root 'fetch-presentmon.ps1')
 $testOut = Join-Path $env:TEMP ('JellyPanel-smoke-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testOut | Out-Null
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -18,6 +19,8 @@ $compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.S
 & (Join-Path $fw 'csc.exe') @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
 Copy-Item (Join-Path $root 'lib\*.dll') $testOut
+New-Item -ItemType Directory (Join-Path $testOut 'presentmon') | Out-Null
+Copy-Item (Join-Path $root 'lib\presentmon\PresentMon.exe') (Join-Path $testOut 'presentmon\PresentMon.exe')
 Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
 foreach ($mode in @('normal', 'restore')) {
 $dataRoot = Join-Path $testOut $mode

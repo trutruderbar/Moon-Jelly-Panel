@@ -338,7 +338,7 @@ namespace JellyPanel
         {
             sys.OnStats = d => PostEvent("stats", d);
             sys.OnProcs = l => PostEvent("procs", l);
-            sys.OnFps = f => PostEvent("fps", new Dictionary<string, object> { { "f", f } });
+            sys.OnFps = d => PostEvent("fps", d);
             audio.OnMeters = PostRaw;
             audio.OnSpectrum = PostRaw;
             audio.OnChanged = d => PostEvent("audio", d);

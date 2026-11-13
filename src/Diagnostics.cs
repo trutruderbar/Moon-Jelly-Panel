@@ -29,7 +29,7 @@ namespace JellyPanel
             add("media", "媒體控制", mediaOk ? "ok" : "warn", mediaOk ? "服務正常，目前 " + s.MediaSessions + " 個媒體工作階段" : s.MediaError ?? "媒體服務尚未就緒", mediaOk ? null : "先啟動播放器並播放內容；若持續無法讀取，請重新開啟面板。" );
             add("monitor", "硬體監控", s.SystemReady ? "ok" : "warn", s.SystemReady ? "監控服務運作中" : "監控服務尚未就緒", s.SystemReady ? null : "首次讀取硬體可能需要時間，請稍候重新整理。" );
             add("sensors", "CPU 溫度與風扇", string.IsNullOrEmpty(s.Sensors) ? "info" : "ok", s.Sensors ?? "未找到額外的感測器來源", string.IsNullOrEmpty(s.Sensors) ? "需要時可開啟 LibreHardwareMonitor 或 OpenHardwareMonitor，再重新整理。" : null);
-            add("fps", "估算 FPS", !s.WantFps ? "info" : !string.IsNullOrEmpty(s.FpsError) ? "warn" : s.FpsCapturing ? "ok" : "info", !s.WantFps ? "已在設定關閉，不會進行 FPS 畫面擷取" : s.FpsError ?? (s.FpsCapturing ? "正在擷取遊戲畫面並估算 FPS" : "已開啟，等待全螢幕遊戲"), !s.WantFps || string.IsNullOrEmpty(s.FpsError) ? null : "此讀值以畫面擷取估算；不支援的遊戲可關閉此功能。" );
+            add("fps", "程式 FPS（PresentMon）", !s.WantFps ? "info" : !string.IsNullOrEmpty(s.FpsError) ? "warn" : s.FpsCapturing ? "ok" : "info", !s.WantFps ? "已在設定關閉，不會啟動 PresentMon" : s.FpsError ?? (s.FpsCapturing ? "正在讀取前景程式的呈現事件；未收到資料時顯示未取得" : "已開啟，等待遊戲或前景程式"), !s.WantFps || string.IsNullOrEmpty(s.FpsError) ? null : "以系統管理員執行面板，或將帳號加入 Performance Log Users 後重新登入；不使用畫面擷取或螢幕 Hz 代替。" );
             add("remote", "手機遙控", !s.RemoteOn ? "info" : s.RemoteExpired ? "warn" : "ok", !s.RemoteOn ? "已關閉，未開放區網遙控" : s.RemoteExpired ? "配對已到期" : "已啟用，僅接受有效配對的動作", s.RemoteOn && s.RemoteExpired ? "到設定按「重新配對」，再複製新連結到自己的手機。" : null);
             return new Dictionary<string, object> { { "version", s.Version }, { "windows", s.Windows }, { "checkedAt", DateTime.UtcNow.ToString("o") }, { "rows", rows } };
         }

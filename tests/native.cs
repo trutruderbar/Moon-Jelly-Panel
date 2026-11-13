@@ -440,6 +440,7 @@ namespace JellyPanel
                 GameSettings(); SleepSettings(); ClipboardSettings(); RemoteSettings();
                 PersistenceSettings(); UsageSettings(); RemotePairing(); ArtworkSettings(); RemoteHttp();
                 BackupSettings(); RestoreFailures(); DiagnosticSettings();
+                FpsSettings();
                 Console.WriteLine("Native regressions passed: " + checks + " checks (Windows operations isolated)");
                 return 0;
             }

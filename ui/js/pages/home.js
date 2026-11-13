@@ -15,6 +15,7 @@ import { deckButtons, runAction, appIconUrl, buttonImage, mediaApps } from '../c
 import { artUrl, dominantColor, sourceBadge } from '../core/art.js';
 import { go } from '../core/router.js';
 import { showStandby } from '../fx/standby.js';
+import { fpsView } from '../ui/fps.js';
 
 const unsubs = [];
 let parts = null;
@@ -42,15 +43,10 @@ function clockCard() {
       if (lastMin % 1 === 0) popIn(time);
     }
     sec.textContent = pad2(d.getSeconds());
-    // 幀數 / 更率：玩全螢幕遊戲時顯示遊戲 FPS，平時顯示螢幕更新率
-    if (live.fps > 0) {
-      fps.innerHTML = `${icon('gamepad')}<b>${live.fps}</b><span>≈ FPS</span>`;
-      fps.classList.add('on');
-    } else {
-      const hz = (live.stats && live.stats.hz) || 0;
-      if (hz > 1) { fps.innerHTML = `${icon('display')}<b>${hz}</b><span>Hz</span>`; fps.classList.remove('on'); }
-      else fps.innerHTML = '';
-    }
+    const frame = fpsView(live.fps, live.fpsInfo, live.stats?.hz);
+    fps.innerHTML = `${icon('gamepad')}<b>${frame.value}</b><span>${frame.label}</span><small>${frame.refresh}</small>`;
+    fps.classList.toggle('on', frame.active);
+    fps.title = frame.title;
     const s = live.stats;
     if (s && s.sys) {
       const b = s.battery;
@@ -62,9 +58,10 @@ function clockCard() {
   };
   tick();
   onWeather(() => tick());
+  const offFps = live.on('fps', tick);
   const timer = setInterval(tick, 1000);
   el.addEventListener('click', () => { sfx.tap(); showStandby(); });
-  el.dispose = () => clearInterval(timer);
+  el.dispose = () => { clearInterval(timer); offFps(); };
   return el;
 }
 
@@ -314,7 +311,7 @@ function mount(el) {
       const parts = [];
       if (g.temp != null) parts.push(g.temp + '°C');
       if (g.power != null) parts.push(Math.round(g.power) + ' W');
-      if (live.fps > 0) parts.push('≈ ' + live.fps + ' FPS'); // 玩遊戲時的幀數（全螢幕遊戲偵測中）
+      if (live.fps > 0) parts.push(live.fps + ' FPS'); // PresentMon process presentation rate
       if (!parts.length && g.memTotal) parts.push(`${gb(g.memUsed)} / ${gb(g.memTotal)} GB`);
       gpu.cup.set(g.util || 0, { subText: parts.join(' · ') });
     }

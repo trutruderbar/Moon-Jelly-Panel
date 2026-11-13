@@ -126,6 +126,43 @@ namespace JellyPanel
             Console.WriteLine("Dock touch passed: Chromium drag, gap/padding hit target, and six alternating taps with a retained secondary WebView2.");
         }
 
+        static async Task FpsChecks(MainForm form, WebView2 web)
+        {
+            var monitor = new FpsMonitor();
+            try
+            {
+                // Exercise the real pinned CLI against this helper only; never request elevation.
+                var result = monitor.Poll(true, System.Diagnostics.Process.GetCurrentProcess().Id, "SmokeTests.exe");
+                await Task.Delay(700);
+                result = monitor.Poll(true, System.Diagnostics.Process.GetCurrentProcess().Id, "SmokeTests.exe");
+                if (Json.Str(result, "state") == "unavailable") throw new Exception("PresentMon probe failed: " + Json.Str(result, "detail"));
+                Console.WriteLine("Real PresentMon probe: " + Json.Str(result, "state"));
+            }
+            finally { monitor.Stop(); }
+            // Hold background feeds while applying deterministic UI fixtures.
+            var sys = (SysMonitor)typeof(MainForm).GetField("sys", Instance).GetValue(form);
+            var statsHandler = sys.OnStats; var fpsHandler = sys.OnFps;
+            sys.OnStats = null; sys.OnFps = null;
+            try
+            {
+            await Task.Delay(200);
+            await web.CoreWebView2.ExecuteScriptAsync(@"(async()=>{
+                const {live}=await import('./js/core/live.js');
+                await(await import('./js/core/router.js')).go('home');
+                live.stats.hz=144; live.fps=-1;
+                live.fpsInfo={source:'PresentMon',state:'permission',detail:'test permission denied'};
+            })()");
+            typeof(MainForm).GetMethod("PostEvent", Instance).Invoke(form, new object[] { "fps", new Dictionary<string, object> { { "source", "PresentMon" }, { "state", "permission" }, { "f", -1 }, { "detail", "test permission denied" } } });
+            await WaitScript(web, "document.querySelector('.clock-fps').textContent.includes('需要權限') && document.querySelector('.clock-fps b').textContent==='—' && document.querySelector('.clock-fps small').textContent==='螢幕 144 Hz'", "separate unavailable FPS and refresh rate");
+            using (var image = File.Create(Path.Combine(Log.Root, "fps-permission.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            typeof(MainForm).GetMethod("PostEvent", Instance).Invoke(form, new object[] { "fps", new Dictionary<string, object> { { "source", "PresentMon" }, { "state", "live" }, { "f", 83 }, { "name", "game.exe" }, { "detail", "fixture: 83 FPS" } } });
+            await WaitScript(web, "document.querySelector('.clock-fps b').textContent==='83' && document.querySelector('.clock-fps').textContent.includes('程式 FPS')", "live process FPS distinct from Hz");
+            using (var image = File.Create(Path.Combine(Log.Root, "fps-live-fixture.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{const {live}=await import('./js/core/live.js');live.fps=-1;live.fpsInfo={state:'disabled'}})()");
+            }
+            finally { sys.OnStats = statsHandler; sys.OnFps = fpsHandler; }
+        }
+
         static async Task BrowserChecks(MainForm form)
         {
             var ensure = typeof(MainForm).GetMethod("EnsureYt", Instance);
@@ -243,6 +280,7 @@ namespace JellyPanel
                     if (status != "passed") throw new Exception(status.Length == 0 ? "UI exercise did not finish" : status);
                     await BrowserChecks(form);
                     await DockChecks(web);
+                    await FpsChecks(form, web);
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }

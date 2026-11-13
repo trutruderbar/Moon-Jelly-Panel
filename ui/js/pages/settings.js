@@ -224,7 +224,7 @@ export async function openSettings() {
     row('memory', '記憶體警報', memSeg),
     row('disk', '磁碟空間警報', diskSeg, '系統碟低於門檻時提醒'),
     h('div.section-title', '監測與瀏覽器'),
-    row('gamepad', '估算遊戲 FPS', fpsTgl, '以畫面擷取估算；關閉可停止這項背景擷取'),
+    row('gamepad', '遊戲 / 前景程式 FPS', fpsTgl, 'PresentMon 呈現幀率，支援視窗遊戲；需要系統管理員或效能記錄權限，與螢幕 Hz 分開顯示'),
     row('globe', '保留瀏覽器分頁', keepBrowser, '離開分頁時保留網頁與未送出內容；關閉此選項後，閒置一分鐘會釋放分頁並記住網址'),
     h('div.section-title', '手機遙控'),
     row('switchTo', '遙控開關', remoteCtl, '選擇電腦的區網介面，複製連結到自己的手機；配對 12 小時後到期，重新配對可立即撤銷舊連結'),

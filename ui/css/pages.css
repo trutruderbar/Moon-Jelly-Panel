@@ -86,6 +86,8 @@
 .clock-fps.on b, .clock-fps.on { color: var(--accent); }
 .clock-fps.on b { text-shadow: 0 6px 18px color-mix(in oklab, var(--accent), transparent 55%); }
 .clock-fps span { font-size: 12px; }
+.clock-fps { flex-wrap: wrap; }
+.clock-fps small { font-size: 11px; color: var(--ink-2); margin-left: 6px; }
 .clock-up { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .clock-up svg { width: 15px; height: 15px; }
 

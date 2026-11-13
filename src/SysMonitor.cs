@@ -35,7 +35,7 @@ namespace JellyPanel
         readonly ProcMonitor procs = new ProcMonitor();
         readonly FpsMonitor fps = new FpsMonitor();
         public ProcMonitor Procs { get { return procs; } }
-        public Action<int> OnFps;
+        public Action<Dictionary<string, object>> OnFps;
 
         // network
         NetworkInterface[] nics = new NetworkInterface[0];
@@ -53,7 +53,6 @@ namespace JellyPanel
 
         public void Start()
         {
-            fps.OnFps = (f) => { var h = OnFps; if (h != null) { try { h(f); } catch { } } };
             running = true;
             worker = new Thread(Loop) { IsBackground = true, Name = "sysmon" };
             worker.Start();
@@ -69,7 +68,7 @@ namespace JellyPanel
         public void FlushUsage() { usage.Flush(); }
         public bool Running { get { return running && worker != null && worker.IsAlive; } }
         public string SensorProvider { get { return hwNamespace == null ? null : hwNamespace.IndexOf("Libre", StringComparison.OrdinalIgnoreCase) >= 0 ? "已連接 LibreHardwareMonitor 感測器來源" : "已連接 OpenHardwareMonitor 感測器來源"; } }
-        public bool FpsCapturing { get { return fps.Hwnd != IntPtr.Zero; } }
+        public bool FpsCapturing { get { return fps.Tracking; } }
         public string FpsError { get { return fps.LastError; } }
 
         // ------------------------------------------------------------------ foreground usage (A7)
@@ -168,11 +167,17 @@ namespace JellyPanel
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
                     TrackForeground();
                     if (tick % 15 == 0) SampleHz();
-                    // F1 全螢幕遊戲偵測 → 自動遊戲模式；同時追蹤遊戲 FPS
+                    // Fullscreen detection controls game mode only. FPS also supports windowed games.
                     int quns;
                     bool fsGame = Native.SHQueryUserNotificationState(out quns) == 0 && quns == 3; // QUNS_RUNNING_D3D_FULL_SCREEN
                     GameMode.Auto(fsGame);
-                    fps.Auto(WantFps && fsGame, Native.GetForegroundWindow());
+                    int fpsPid = 0;
+                    Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out fpsPid);
+                    if (fpsPid <= 4 || ProcInfo.IsOwn(fpsPid)) fpsPid = 0;
+                    string fpsName = fpsPid > 4 ? Path.GetFileName(ProcInfo.PathOf(fpsPid)) ?? ("PID " + fpsPid) : null;
+                    if (new[] { "explorer.exe", "dwm.exe", "StartMenuExperienceHost.exe", "SearchHost.exe", "LockApp.exe", "TextInputHost.exe" }.Contains(fpsName, StringComparer.OrdinalIgnoreCase)) fpsPid = 0;
+                    var fpsReading = fps.Poll(WantFps, fpsPid, fpsName);
+                    if (OnFps != null) OnFps(fpsReading);
                 }
                 catch (Exception ex) { Log.Error("sysmon", ex); }
                 tick++;

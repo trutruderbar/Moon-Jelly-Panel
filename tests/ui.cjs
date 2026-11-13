@@ -163,6 +163,26 @@ test('all UI modules parse and their relative imports exist', () => {
   }
 });
 
+test('FPS shows only live PresentMon data and always keeps monitor Hz separate', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(script('ui/js/ui/fps.js'), ctx);
+  const view = vm.runInContext('fpsView', ctx);
+  const live = { source: 'PresentMon', state: 'live', name: 'game.exe', detail: 'Present timing' };
+  assert.equal(view(83, live, 144).value, '83');
+  assert.equal(view(83, live, 144).refresh, '螢幕 144 Hz');
+  assert.equal(view(83, live, 144).active, true);
+  for (const state of ['waiting', 'sampling', 'permission', 'unavailable', 'disabled']) {
+    const missing = view(144, { ...live, state }, 144);
+    assert.equal(missing.value, '—', state);
+    assert.equal(missing.refresh, '螢幕 144 Hz');
+    assert.equal(missing.active, false);
+  }
+  assert.match(view(-1, { state: 'permission' }, 144).label, /需要權限/);
+  assert.equal(view(144, null, 144).value, '—');
+  assert.equal(view(144, { ...live, source: 'capture' }, 144).value, '—');
+  for (const invalid of [0, -1, NaN, Infinity, '144']) assert.equal(view(invalid, live, 144).value, '—');
+});
+
 test('a slow first visit cannot leave the previous page visible after another navigation', async () => {
   const r = router(), home = counts(), monitor = counts(), media = counts();
   let release;

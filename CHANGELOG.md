@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.4.2.0 — 2026-11-14
+
+- Replace Windows.Graphics.Capture frame-arrival counting with PresentMon 2.6.0 process Present timing. The old counter measured capture delivery and could track monitor cadence instead of game performance.
+- Track the foreground process in windowed, borderless and fullscreen modes. Keep automatic fullscreen game mode independent. Compute the recent dominant swap chain's presentation rate; do not sum multiple chains or use pipe-delivery frequency. Clear stale readings.
+- Show process FPS and screen Hz separately. Missing samples, unsupported data and ETW access denial display an explicit state with no numeric FPS. Keep FPS visible independently of GPU encoder telemetry.
+- Bundle the official standalone collector and MIT license, pin its SHA-256 in the build, and stop only the panel's unique tracing session. Do not install a service, capture images or request elevation automatically. ETW requires administrator or Performance Log Users rights.
+
+Validation: 32 JavaScript tests, 177 isolated native checks, production-source compilation, and both WebView2 smoke modes. Tests cover timing/locale/CSV parsing, dominant swap chains, stale data, collector cleanup/backoff, and separate FPS/Hz UI states. The real collector correctly reported access denied on this account; actual gameplay readings require ETW permission and remain unverified here.
+
 ## 1.4.1.0 — 2026-11-14
 
 - Fix dock slide selection being cancelled by Chromium's default touch panning. Let the dock own its gestures with `touch-action: none`.
