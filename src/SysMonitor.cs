@@ -19,6 +19,10 @@ namespace JellyPanel
         public volatile bool WantProcs, WantPing;
         public volatile string PingHost = "1.1.1.1";
         volatile bool running;
+        public volatile bool WantFps = true;
+        Thread worker;
+        readonly ManualResetEvent stopSignal = new ManualResetEvent(false);
+        readonly UsageStore usage = new UsageStore();
 
         public Dictionary<string, object> StaticInfo = new Dictionary<string, object>();
         readonly ManualResetEvent staticReady = new ManualResetEvent(false);
@@ -51,17 +55,21 @@ namespace JellyPanel
         {
             fps.OnFps = (f) => { var h = OnFps; if (h != null) { try { h(f); } catch { } } };
             running = true;
-            var t = new Thread(Loop) { IsBackground = true, Name = "sysmon" };
-            t.Start();
+            worker = new Thread(Loop) { IsBackground = true, Name = "sysmon" };
+            worker.Start();
         }
 
-        public void Stop() { running = false; }
+        public void Stop()
+        {
+            running = false;
+            stopSignal.Set();
+            if (worker != null) worker.Join(3000);
+            usage.Flush();
+        }
+        public void FlushUsage() { usage.Flush(); }
 
         // ------------------------------------------------------------------ foreground usage (A7)
 
-        readonly Dictionary<string, double> fgUsage = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, string> fgPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        DateTime fgDay = DateTime.Today;
         string fgLast;
         DateTime fgSince = DateTime.UtcNow;
 
@@ -70,11 +78,6 @@ namespace JellyPanel
         {
             try
             {
-                if (DateTime.Today != fgDay)
-                {
-                    lock (fgUsage) fgUsage.Clear();
-                    fgDay = DateTime.Today;
-                }
                 string img = null, path = null;
                 var fg = Native.GetForegroundWindow();
                 if (fg != IntPtr.Zero)
@@ -97,19 +100,12 @@ namespace JellyPanel
                     var secs = (now - fgSince).TotalSeconds;
                     if (secs > 0 && secs < 10)
                     {
-                        double v;
-                        lock (fgUsage)
-                        {
-                            fgUsage.TryGetValue(fgLast, out v);
-                            fgUsage[fgLast] = v + secs;
-                        }
+                        usage.Record(fgLast, fgSince, now);
                     }
                 }
                 fgLast = img;
                 fgSince = now;
-                if (img != null)
-                    lock (fgPaths)
-                        if (!fgPaths.ContainsKey(img)) fgPaths[img] = path;
+                usage.FlushIfDue();
             }
             catch { }
         }
@@ -117,15 +113,7 @@ namespace JellyPanel
         /// <summary>今日前景使用時間，最長的在前（分鐘）。</summary>
         public List<object> UsageToday()
         {
-            lock (fgUsage)
-            {
-                return fgUsage.OrderByDescending(x => x.Value).Take(8)
-                    .Select(x => (object)new Dictionary<string, object>
-                    {
-                        { "name", Path.GetFileNameWithoutExtension(x.Key) },
-                        { "mins", (int)Math.Round(x.Value / 60) }
-                    }).ToList();
-            }
+            return usage.ForDay(DateTime.Today);
         }
 
         // ------------------------------------------------------------------ 螢幕更新率 (Hz)
@@ -171,6 +159,7 @@ namespace JellyPanel
                 try
                 {
                     var stats = Collect(tick);
+                    if (!running) break;
                     if (OnStats != null) OnStats(stats);
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
                     TrackForeground();
@@ -179,13 +168,15 @@ namespace JellyPanel
                     int quns;
                     bool fsGame = Native.SHQueryUserNotificationState(out quns) == 0 && quns == 3; // QUNS_RUNNING_D3D_FULL_SCREEN
                     GameMode.Auto(fsGame);
-                    fps.Auto(fsGame, Native.GetForegroundWindow());
+                    fps.Auto(WantFps && fsGame, Native.GetForegroundWindow());
                 }
                 catch (Exception ex) { Log.Error("sysmon", ex); }
                 tick++;
                 int wait = 1000 - (int)(sw.ElapsedMilliseconds - t0);
-                if (wait > 0) Thread.Sleep(wait);
+                if (wait > 0) stopSignal.WaitOne(wait);
             }
+            fps.Stop();
+            try { usage.Flush(); } catch (Exception ex) { Log.Error("usage-save", ex); }
         }
 
         // ------------------------------------------------------------------ static

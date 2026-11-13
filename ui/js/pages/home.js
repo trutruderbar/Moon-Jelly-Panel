@@ -44,7 +44,7 @@ function clockCard() {
     sec.textContent = pad2(d.getSeconds());
     // 幀數 / 更率：玩全螢幕遊戲時顯示遊戲 FPS，平時顯示螢幕更新率
     if (live.fps > 0) {
-      fps.innerHTML = `${icon('gamepad')}<b>${live.fps}</b><span>FPS</span>`;
+      fps.innerHTML = `${icon('gamepad')}<b>${live.fps}</b><span>≈ FPS</span>`;
       fps.classList.add('on');
     } else {
       const hz = (live.stats && live.stats.hz) || 0;
@@ -314,7 +314,7 @@ function mount(el) {
       const parts = [];
       if (g.temp != null) parts.push(g.temp + '°C');
       if (g.power != null) parts.push(Math.round(g.power) + ' W');
-      if (live.fps > 0) parts.push(live.fps + ' FPS'); // 玩遊戲時的幀數（全螢幕遊戲偵測中）
+      if (live.fps > 0) parts.push('≈ ' + live.fps + ' FPS'); // 玩遊戲時的幀數（全螢幕遊戲偵測中）
       if (!parts.length && g.memTotal) parts.push(`${gb(g.memUsed)} / ${gb(g.memTotal)} GB`);
       gpu.cup.set(g.util || 0, { subText: parts.join(' · ') });
     }

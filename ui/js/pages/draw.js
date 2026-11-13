@@ -6,6 +6,7 @@ import { sfx } from '../core/sound.js';
 import { popIn, wobble } from '../core/spring.js';
 import { slider, toast, confirmSheet } from '../ui/components.js';
 import * as bridge from '../core/bridge.js';
+import { registerFlush } from '../core/persistence.js';
 
 const PALETTE = ['#1c1c1e', '#ffffff', '#8e8e93', '#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#0090ff', '#6e56cf', '#e93d82', '#ad7f58'];
 const MAX_UNDO = 12;
@@ -17,6 +18,8 @@ let undoStack = [], redoStack = [], busy = false;
 let saveTimer = 0, pendingImage = null;
 let bitmapReady = false;
 let dirty = false;
+let revision = 0, pendingSave = Promise.resolve();
+const pendingExports = new Set();
 let swatchEls = [];
 
 const brushColor = () => (themeColor ? (cssVar('--accent') || '#ff6ea2') : color);
@@ -60,7 +63,11 @@ function applyPending() {
     syncSize();
     syncBtns();
   };
-  img.onerror = () => { busy = false; syncBtns(); toast('上次的畫作無法載入', 'xCircle'); };
+  img.onerror = () => {
+    if (!bridge.native) busy = false;
+    syncBtns();
+    toast('上次的畫作無法載入，已保留原檔；請重新開啟程式再試', 'xCircle');
+  };
   img.src = src;
 }
 
@@ -92,6 +99,7 @@ function restore(blob, done) {
 
 function markDirty() {
   dirty = true;
+  revision++;
   if (hint) { hint.remove(); hint = null; }
   scheduleAutosave(1200);
   syncBtns();
@@ -101,18 +109,35 @@ function markDirty() {
 function scheduleAutosave(ms) {
   clearTimeout(saveTimer);
   if (!dirty) return;
-  saveTimer = setTimeout(() => {
-    if (busy) { scheduleAutosave(150); return; }
-    snapshot((b) => {
-      if (!b) return;
-      try {
-        const r = new FileReader();
-        r.onload = () => bridge.send('draw.autosave', { data: r.result });
-        r.readAsDataURL(b);
-      } catch { /* ignore */ }
-    });
-  }, ms);
+  saveTimer = setTimeout(() => flushDrawing().catch(() => toast('畫作儲存失敗，內容仍保留在畫面，請稍後再試', 'xCircle')), ms);
 }
+
+function flushDrawing() {
+  clearTimeout(saveTimer);
+  if (drawing) { drawing = false; dirty = true; revision++; }
+  pendingSave = pendingSave.catch(() => {}).then(async () => {
+    if (!dirty) return;
+    while (busy) await new Promise(resolve => setTimeout(resolve, 25));
+    const saving = revision;
+    const blob = await new Promise(resolve => snapshot(resolve));
+    if (!blob) throw new Error('無法取得畫作快照');
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('無法讀取畫作快照'));
+      reader.readAsDataURL(blob);
+    });
+    await bridge.call('draw.autosave', { data });
+    if (saving === revision) dirty = false;
+  });
+  return pendingSave;
+}
+
+registerFlush(async () => {
+  const results = await Promise.allSettled([flushDrawing(), ...pendingExports]);
+  const failed = results.find(r => r.status === 'rejected');
+  if (failed) throw failed.reason;
+});
 
 function syncBtns() {
   for (const [el, ok] of [[undoBtn, undoStack.length], [redoBtn, redoStack.length]]) {
@@ -331,16 +356,16 @@ function buildToolbar(el) {
   saveBtn = toolBtn('save', 'save', '存到 圖片\\Jelly Panel 塗鴉', () => {
     sfx.boing();
     wobble(saveBtn, 0.18);
-    snapshot((b) => {
-      if (!b) { toast('沒有東西可以存', 'info'); return; }
+    const exporting = new Promise((resolve, reject) => snapshot((b) => {
+      if (!b) { reject(new Error('無法取得畫作快照')); return; }
       const r = new FileReader();
-      r.onload = () => {
-        bridge.call('draw.save', { data: r.result })
-          .then(() => { sfx.success(); toast('已存到「圖片\\Jelly Panel 塗鴉」', 'check'); })
-          .catch(() => toast('存檔失敗', 'xCircle'));
-      };
+      r.onerror = () => reject(new Error('無法讀取畫作快照'));
+      r.onload = () => bridge.call('draw.save', { data: r.result }).then(resolve, reject);
       r.readAsDataURL(b);
-    });
+    }));
+    pendingExports.add(exporting);
+    exporting.then(() => { sfx.success(); toast('已存到「圖片\\Jelly Panel 塗鴉」', 'check'); }, () => toast('存檔失敗', 'xCircle'))
+      .finally(() => pendingExports.delete(exporting));
   });
 
   el.append(tools, swatches, sizeSlider, h('span.sp'), undoBtn, redoBtn, capBtn, clearBtn, saveBtn);
@@ -370,6 +395,8 @@ export default {
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!e.isPrimary || busy) return;
+      syncSize(); // Input can arrive before the first ResizeObserver/requestAnimationFrame callback.
+      if (!bitmapReady) return;
       const p = point(e, false);
       if (!p) return;
       try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
@@ -404,7 +431,10 @@ export default {
       if (hint) { hint.remove(); hint = null; }
       pendingImage = 'data:image/png;base64,' + data;
       applyPending();
-    }).catch(() => { busy = false; syncBtns(); });
+    }).catch(() => {
+      if (bridge.native) toast('上次的畫作讀取失敗，已保留原檔；請重新開啟程式再試', 'xCircle');
+      else { busy = false; syncBtns(); }
+    });
   },
   show() {
     requestAnimationFrame(() => syncSize());

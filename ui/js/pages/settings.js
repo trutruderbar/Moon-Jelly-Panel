@@ -141,28 +141,44 @@ export async function openSettings() {
     catch { toast('建立捷徑失敗', 'info'); }
   });
 
-  // ---- 手機遙控 (C5)：同一個 Wi-Fi 的手機開網頁控制電腦
+  // ---- 手機遙控：綁定指定區網介面，連結只在配對後有效。
   const remoteUrl = h('span.sub.ellipsis', { style: { maxWidth: '100%', display: 'none' } }, '');
-  const remoteTgl = toggle({
-    value: false,
-    onChange: async (v) => {
-      try {
-        const r = await bridge.call('remote.set', { on: v });
-        remoteUrl.textContent = r.url || '';
-        remoteUrl.style.display = r.url ? '' : 'none';
-        toast(v ? '手機遙控已開啟' : '手機遙控已關閉', 'switchTo');
-        sfx.tap();
-      } catch { toast('無法啟動手機遙控', 'xCircle'); }
-    },
-  });
-  bridge.call('remote.get').then((r) => {
-    remoteTgl.setValue(r.on);
+  const remoteIface = h('select.field');
+  const copyRemote = h('button.gummy.sm.ghost', '複製連結');
+  const rotateRemote = h('button.gummy.sm.ghost', '重新配對');
+  let remoteOn = false;
+  const syncRemote = (r) => {
+    remoteOn = !!r.on;
+    remoteTgl.setValue(remoteOn);
+    remoteIface.replaceChildren(...(r.interfaces || []).map(i => h('option', { value: i.ip }, i.label)));
+    remoteIface.value = r.ip || '';
     remoteUrl.textContent = r.url || '';
     remoteUrl.style.display = r.url ? '' : 'none';
-  }).catch(() => {});
-  const remoteCtl = h('div.col-setting', remoteTgl, remoteUrl);
-  remoteCtl.addEventListener('click', (e) => { if (e.target === remoteUrl && remoteUrl.textContent) { sfx.tap(); toast(remoteUrl.textContent, 'info'); } });
-
+    copyRemote.disabled = !r.url;
+    rotateRemote.disabled = !r.on;
+  };
+  const changeRemote = async (on, rotate = false) => {
+    try {
+      syncRemote(await bridge.call('remote.set', { on, ip: remoteIface.value, rotate }));
+      toast(on ? (rotate ? '已重新配對，舊連結已失效' : '手機遙控已開啟') : '手機遙控已關閉', 'switchTo');
+    } catch (error) {
+      remoteTgl.setValue(remoteOn);
+      toast(error.message || '無法啟動手機遙控', 'xCircle');
+      bridge.call('remote.get').then(syncRemote).catch(() => {});
+    }
+  };
+  const remoteTgl = toggle({ value: false, onChange: v => changeRemote(v) });
+  remoteIface.addEventListener('change', () => { if (remoteOn) changeRemote(true, true); });
+  copyRemote.addEventListener('click', async () => {
+    try { await bridge.call('clip.add', { text: remoteUrl.textContent }); toast('配對連結已複製，請只分享給自己的裝置', 'check'); }
+    catch { toast('無法複製連結', 'xCircle'); }
+  });
+  rotateRemote.addEventListener('click', () => changeRemote(true, true));
+  copyRemote.disabled = rotateRemote.disabled = true;
+  bridge.call('remote.get').then(syncRemote).catch(() => {});
+  const remoteCtl = h('div.col-setting', remoteIface, h('div.row', remoteTgl, copyRemote, rotateRemote), remoteUrl);
+  const fpsTgl = toggle({ value: store.get('monitor.fps'), onChange: v => store.set('monitor.fps', v) });
+  const keepBrowser = toggle({ value: store.get('browser.keepAlive'), onChange: v => store.set('browser.keepAlive', v) });
   // ---- C2 警報門檻
   const tempSeg = segmented({
     options: [{ value: 0, label: '關' }, { value: 80, label: '80°' }, { value: 85, label: '85°' }, { value: 90, label: '90°' }],
@@ -205,8 +221,11 @@ export async function openSettings() {
     row('thermo', 'GPU 溫度警報', tempSeg, '超過門檻時面板會提醒（需要有 GPU 溫度來源）'),
     row('memory', '記憶體警報', memSeg),
     row('disk', '磁碟空間警報', diskSeg, '系統碟低於門檻時提醒'),
+    h('div.section-title', '監測與瀏覽器'),
+    row('gamepad', '估算遊戲 FPS', fpsTgl, '以畫面擷取估算；關閉可停止這項背景擷取'),
+    row('globe', '保留瀏覽器分頁', keepBrowser, '離開分頁時保留網頁與未送出內容；關閉此選項後，閒置一分鐘會釋放分頁並記住網址'),
     h('div.section-title', '手機遙控'),
-    row('switchTo', '遙控開關', remoteCtl, '同一個 Wi-Fi 的手機/平板打開網址，就能控制播放、音量、截圖、鎖定'),
+    row('switchTo', '遙控開關', remoteCtl, '選擇電腦的區網介面，複製連結到自己的手機；配對 12 小時後到期，重新配對可立即撤銷舊連結'),
     h('div.section-title', '寵物'),
     row('paw', '名字', petName),
     h('div.about', h('span', 'Jelly Panel'), version),

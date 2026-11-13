@@ -46,7 +46,8 @@ namespace JellyPanel
                 IntPtr f;
                 int hr = RoGetActivationFactory(h, ref iid, out f);
                 if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-                return (IGraphicsCaptureItemInterop)Marshal.GetObjectForIUnknown(f);
+                try { return (IGraphicsCaptureItemInterop)Marshal.GetObjectForIUnknown(f); }
+                finally { Marshal.Release(f); }
             }
             finally { WindowsDeleteString(h); }
         }
@@ -57,6 +58,7 @@ namespace JellyPanel
         GraphicsCaptureItem item;
         Direct3D11CaptureFramePool pool;
         GraphicsCaptureSession session;
+        SizeInt32 poolSize;
         int frames;
         Timer ticker;
         IntPtr hwnd;
@@ -99,6 +101,7 @@ namespace JellyPanel
                 Marshal.Release(itemPtr);
 
                 var size = item.Size;
+                poolSize = size;
                 pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
                 pool.FrameArrived += OnFrame;
                 session = pool.CreateCaptureSession(item);
@@ -110,8 +113,7 @@ namespace JellyPanel
                 frames = 0;
                 ticker = new Timer(_ =>
                 {
-                    var f = frames;
-                    frames = 0;
+                    var f = Interlocked.Exchange(ref frames, 0);
                     try { if (OnFps != null) OnFps(f); } catch { }
                 }, null, 1000, 1000);
             }
@@ -125,12 +127,21 @@ namespace JellyPanel
 
         public void Stop()
         {
+            bool wasActive = hwnd != IntPtr.Zero;
             hwnd = IntPtr.Zero;
             if (ticker != null) { ticker.Dispose(); ticker = null; }
-            try { if (session != null) { Marshal.ReleaseComObject(session); session = null; } } catch { }
-            try { if (pool != null) { pool.FrameArrived -= OnFrame; Marshal.ReleaseComObject(pool); pool = null; } } catch { }
-            try { if (item != null) { item.Closed -= OnItemClosed; Marshal.ReleaseComObject(item); item = null; } } catch { }
+            try { if (pool != null) pool.FrameArrived -= OnFrame; } catch { }
+            try { if (item != null) item.Closed -= OnItemClosed; } catch { }
+            try { if (session != null) session.Dispose(); } catch { }
+            try { if (pool != null) pool.Dispose(); } catch { }
+            try { if (device != null) device.Dispose(); } catch { }
+            session = null;
+            pool = null;
+            item = null;
+            poolSize = default(SizeInt32);
             device = null;
+            Interlocked.Exchange(ref frames, 0);
+            if (wasActive) try { if (OnFps != null) OnFps(-1); } catch { }
         }
 
         void OnItemClosed(GraphicsCaptureItem sender, object args)
@@ -142,19 +153,25 @@ namespace JellyPanel
 
         void OnFrame(Direct3D11CaptureFramePool sender, object args)
         {
-            using (var frame = sender.TryGetNextFrame())
+            try
             {
-                if (frame == null) return;
-                frames++;
-                // 遊戲視窗大小改變時要重建 frame pool，否則之後就收不到畫面
-                try
+                SizeInt32 size;
+                using (var frame = sender.TryGetNextFrame())
                 {
-                    var size = frame.ContentSize;
-                    if (item != null && size.Width > 0 && (size.Width != item.Size.Width || size.Height != item.Size.Height))
-                        pool.Recreate(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
+                    if (frame == null) return;
+                    Interlocked.Increment(ref frames);
+                    size = frame.ContentSize;
                 }
-                catch { }
+                // Release the old frame before resizing its pool.
+                var activePool = pool;
+                var activeDevice = device;
+                if (activePool != null && activeDevice != null && size.Width > 0 && size.Height > 0 && (size.Width != poolSize.Width || size.Height != poolSize.Height))
+                {
+                    activePool.Recreate(activeDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
+                    poolSize = size;
+                }
             }
+            catch (Exception ex) { if (hwnd != IntPtr.Zero) Log.Error("fps-frame", ex); }
         }
     }
 }

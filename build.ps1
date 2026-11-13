@@ -45,7 +45,11 @@ $cargs = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepag
     (Get-ChildItem (Join-Path $root 'src\*.cs') | ForEach-Object { $_.FullName })
 
 $running = Get-Process JellyPanel -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$out\JellyPanel.exe" }
-if ($running) { $running | Stop-Process -Force; Start-Sleep -Milliseconds 600 }
+foreach ($process in $running) {
+    if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(15000)) {
+        throw 'Jelly Panel 尚未完成儲存與結束。請先處理程式上的訊息，再重新編譯。'
+    }
+}
 
 & $csc @cargs
 if ($LASTEXITCODE -ne 0) { throw 'Compile failed' }

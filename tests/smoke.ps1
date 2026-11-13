@@ -1,0 +1,37 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$testOut = Join-Path $env:TEMP ('JellyPanel-smoke-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testOut | Out-Null
+$fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$wm = Join-Path $env:WINDIR 'System32\WinMetadata'
+$gac = Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL'
+$refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll','System.Management.dll',
+    (Join-Path $root 'lib\Microsoft.Web.WebView2.Core.dll'), (Join-Path $root 'lib\Microsoft.Web.WebView2.WinForms.dll'),
+    (Join-Path $wm 'Windows.Foundation.winmd'), (Join-Path $wm 'Windows.Media.winmd'), (Join-Path $wm 'Windows.Storage.winmd'),
+    (Join-Path $wm 'Windows.Graphics.winmd'), (Join-Path $wm 'Windows.Globalization.winmd'),
+    (Join-Path $gac 'System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll'),
+    (Join-Path $gac 'System.Runtime.InteropServices.WindowsRuntime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.InteropServices.WindowsRuntime.dll'))
+$compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
+    @($refs | ForEach-Object { '/r:' + $_ }) +
+    @(Get-ChildItem (Join-Path $root 'src\*.cs') | Where-Object Name -ne 'Program.cs' | ForEach-Object FullName) +
+    @(Join-Path $PSScriptRoot 'smoke.cs')
+& (Join-Path $fw 'csc.exe') @compileArgs
+if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
+Copy-Item (Join-Path $root 'lib\*.dll') $testOut
+Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
+$startInfo = New-Object System.Diagnostics.ProcessStartInfo
+$startInfo.FileName = Join-Path $testOut 'SmokeTests.exe'
+$startInfo.Arguments = '"' + $testOut + '"'
+$startInfo.UseShellExecute = $false
+$startInfo.CreateNoWindow = $true
+$startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+$startInfo.RedirectStandardOutput = $true
+$startInfo.RedirectStandardError = $true
+$child = [System.Diagnostics.Process]::Start($startInfo)
+$stdout = $child.StandardOutput.ReadToEndAsync()
+$stderr = $child.StandardError.ReadToEndAsync()
+if (-not $child.WaitForExit(60000)) { $child.Kill(); throw 'WebView2 smoke helper exceeded its deadline' }
+$output = $stdout.GetAwaiter().GetResult()
+$errors = $stderr.GetAwaiter().GetResult()
+Write-Output $output
+if ($child.ExitCode -ne 0) { Write-Output $errors; throw 'WebView2 smoke test failed' }

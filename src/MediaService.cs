@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,16 @@ namespace JellyPanel
 {
     static class WinRt
     {
+        public static T Wait<T>(IAsyncOperation<T> op, CancellationToken cancellation)
+        {
+            var task = AsTask(op);
+            try
+            {
+                if (!task.Wait(5000, cancellation)) { op.Cancel(); throw new TimeoutException("媒體服務要求逾時"); }
+            }
+            catch (OperationCanceledException) { op.Cancel(); throw; }
+            return task.GetAwaiter().GetResult();
+        }
         public static Task<T> AsTask<T>(IAsyncOperation<T> op)
         {
             var tcs = new TaskCompletionSource<T>();
@@ -38,11 +49,11 @@ namespace JellyPanel
         Timer debounce, poll;
         int updating;
         volatile bool again;
-        readonly HashSet<object> hooked = new HashSet<object>();
-        readonly Dictionary<string, string> artByTrack = new Dictionary<string, string>();
-        readonly Dictionary<string, byte[]> artStore = new Dictionary<string, byte[]>();
-        readonly Dictionary<string, string> artType = new Dictionary<string, string>();
-        readonly LinkedList<string> artOrder = new LinkedList<string>();
+        readonly HashSet<GlobalSystemMediaTransportControlsSession> hooked = new HashSet<GlobalSystemMediaTransportControlsSession>();
+        readonly ArtworkCache artwork = new ArtworkCache();
+        Thread worker;
+        readonly CancellationTokenSource stopping = new CancellationTokenSource();
+        T AwaitResult<T>(IAsyncOperation<T> op) { return WinRt.Wait(op, stopping.Token); }
         string lastJson;
 
         readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
@@ -51,10 +62,10 @@ namespace JellyPanel
         {
             // 所有 WinRT 呼叫都固定在同一個 MTA 執行緒上：媒體 session 物件不是 agile，
             // 跨執行緒呼叫會丟 RPC_E_WRONG_THREAD（播放資訊會卡住不更新）。
-            var w = new Thread(Loop) { IsBackground = true, Name = "media" };
-            w.SetApartmentState(ApartmentState.MTA);
-            w.Start();
+            worker = new Thread(Loop) { IsBackground = true, Name = "media" };
+            worker.SetApartmentState(ApartmentState.MTA);
             workerAlive = true;
+            worker.Start();
             queue.Add(Init);
         }
 
@@ -65,6 +76,48 @@ namespace JellyPanel
                 try { a(); }
                 catch (Exception ex) { Log.Error("media", ex); }
             }
+            Cleanup();
+        }
+
+        bool Enqueue(Action action)
+        {
+            if (!workerAlive) return false;
+            try { return queue.TryAdd(action); } catch (InvalidOperationException) { return false; }
+        }
+
+        public void Stop()
+        {
+            workerAlive = false;
+            stopping.Cancel();
+            OnChanged = null;
+            var d = debounce; if (d != null) d.Dispose();
+            var p = poll; if (p != null) p.Dispose();
+            queue.CompleteAdding();
+            if (worker != null) worker.Join(2000);
+        }
+
+        void Cleanup()
+        {
+            if (debounce != null) { debounce.Dispose(); debounce = null; }
+            if (poll != null) { poll.Dispose(); poll = null; }
+            if (mgr != null)
+            {
+                try { mgr.CurrentSessionChanged -= ManagerChanged; } catch { }
+                try { mgr.SessionsChanged -= ManagerChanged; } catch { }
+            }
+            foreach (var s in hooked.ToArray()) Unhook(s);
+            mgr = null;
+            artwork.Clear();
+        }
+
+        void ManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args) { Schedule(); }
+        void SessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) { Schedule(); }
+        void Unhook(GlobalSystemMediaTransportControlsSession s)
+        {
+            try { s.MediaPropertiesChanged -= SessionChanged; } catch { }
+            try { s.PlaybackInfoChanged -= SessionChanged; } catch { }
+            try { s.TimelinePropertiesChanged -= SessionChanged; } catch { }
+            hooked.Remove(s);
         }
 
         void Init()
@@ -72,42 +125,41 @@ namespace JellyPanel
             try
             {
                 debounce = new Timer(_ => Update(), null, Timeout.Infinite, Timeout.Infinite);
-                mgr = WinRt.AsTask(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()).GetAwaiter().GetResult();
-                mgr.CurrentSessionChanged += (s, e) => Schedule();
-                mgr.SessionsChanged += (s, e) => { Hook(); Schedule(); };
+                mgr = AwaitResult(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+                if (!workerAlive) return;
+                mgr.CurrentSessionChanged += ManagerChanged;
+                mgr.SessionsChanged += ManagerChanged;
                 Hook();
                 poll = new Timer(_ => Schedule(), null, 1000, 1500);
                 Schedule();
             }
-            catch (Exception ex) { Log.Error("media-start", ex); }
+            catch (Exception ex) { if (workerAlive) Log.Error("media-start", ex); }
         }
 
         void Update()
         {
             if (Interlocked.Exchange(ref updating, 1) == 1) { again = true; return; }
-            queue.Add(async () =>
+            if (!Enqueue(() =>
             {
-                try { await UpdateAsync(); }
-                catch (Exception ex) { Log.Error("media-update", ex); }
+                try { if (workerAlive) UpdateCore(); }
+                catch (Exception ex) { if (workerAlive) Log.Error("media-update", ex); }
                 Interlocked.Exchange(ref updating, 0);
                 if (again) { again = false; Schedule(); }
-            });
+            })) Interlocked.Exchange(ref updating, 0);
         }
 
         void Hook()
         {
             try
             {
-                foreach (var s in mgr.GetSessions())
+                var sessions = new HashSet<GlobalSystemMediaTransportControlsSession>(mgr.GetSessions());
+                foreach (var old in hooked.Where(s => !sessions.Contains(s)).ToArray()) Unhook(old);
+                foreach (var s in sessions)
                 {
-                    lock (hooked)
-                    {
-                        if (hooked.Contains(s)) continue;
-                        hooked.Add(s);
-                    }
-                    s.MediaPropertiesChanged += (a, b) => Schedule();
-                    s.PlaybackInfoChanged += (a, b) => Schedule();
-                    s.TimelinePropertiesChanged += (a, b) => Schedule();
+                    if (!hooked.Add(s)) continue;
+                    s.MediaPropertiesChanged += SessionChanged;
+                    s.PlaybackInfoChanged += SessionChanged;
+                    s.TimelinePropertiesChanged += SessionChanged;
                 }
             }
             catch (Exception ex) { Log.Error("media-hook", ex); }
@@ -115,7 +167,8 @@ namespace JellyPanel
 
         void Schedule()
         {
-            if (debounce != null) debounce.Change(80, Timeout.Infinite);
+            if (!workerAlive) return;
+            try { if (debounce != null) debounce.Change(80, Timeout.Infinite); } catch (ObjectDisposedException) { }
         }
 
         /// <summary>Looks up an app's display name (set by the host; resolves through the Start menu).</summary>
@@ -145,13 +198,13 @@ namespace JellyPanel
             });
         }
 
-        bool workerAlive;
+        volatile bool workerAlive;
 
         /// <summary>把工作丟到媒體執行緒同步等結果（短查詢用，2 秒逾時）。</summary>
         T WorkerAsk<T>(Func<T> f)
         {
             var tcs = new TaskCompletionSource<T>();
-            queue.Add(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } });
+            if (!Enqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } })) return default(T);
             try { return tcs.Task.Wait(2000) ? tcs.Task.Result : default(T); }
             catch { return default(T); }
         }
@@ -205,18 +258,20 @@ namespace JellyPanel
             }
         }
 
-        async Task UpdateAsync()
+        void UpdateCore()
         {
             if (mgr == null) return;
+            Hook();
             var list = new List<object>();
             var cur = mgr.GetCurrentSession();
             string curId = cur != null ? cur.SourceAppUserModelId : null;
             foreach (var s in mgr.GetSessions())
             {
+                if (!workerAlive) return;
                 try
                 {
                     var id = s.SourceAppUserModelId;
-                    var props = await WinRt.AsTask(s.TryGetMediaPropertiesAsync());
+                    var props = AwaitResult(s.TryGetMediaPropertiesAsync());
                     var pb = s.GetPlaybackInfo();
                     var tl = s.GetTimelineProperties();
                     var c = pb.Controls;
@@ -225,7 +280,7 @@ namespace JellyPanel
                     string album = props != null ? props.AlbumTitle : "";
                     if (string.IsNullOrEmpty(artist) && props != null) artist = props.AlbumArtist;
                     string art = null;
-                    if (props != null && props.Thumbnail != null) art = await Art(id, title, artist, album, props.Thumbnail);
+                    if (props != null && props.Thumbnail != null) art = Art(id, title, artist, album, props.Thumbnail);
                     string repeat = null;
                     if (pb.AutoRepeatMode.HasValue)
                         repeat = pb.AutoRepeatMode.Value == MediaPlaybackAutoRepeatMode.Track ? "track" : (pb.AutoRepeatMode.Value == MediaPlaybackAutoRepeatMode.List ? "list" : "none");
@@ -253,54 +308,38 @@ namespace JellyPanel
             if (OnChanged != null) OnChanged(state);
         }
 
-        Dictionary<string, object> lastState;
+        volatile Dictionary<string, object> lastState;
 
         public Dictionary<string, object> Current()
         {
             return lastState ?? new Dictionary<string, object> { { "sessions", new List<object>() }, { "current", null } };
         }
 
-        async Task<string> Art(string id, string title, string artist, string album, IRandomAccessStreamReference thumb)
+        string Art(string id, string title, string artist, string album, IRandomAccessStreamReference thumb)
         {
             var trackKey = id + "\u0001" + title + "\u0001" + artist + "\u0001" + album;
-            lock (artStore)
+            var cached = artwork.ForTrack(trackKey);
+            if (cached != null) return cached;
+            using (var st = AwaitResult(thumb.OpenReadAsync()))
             {
-                string k;
-                if (artByTrack.TryGetValue(trackKey, out k) && artStore.ContainsKey(k)) return k;
-            }
-            var st = await WinRt.AsTask(thumb.OpenReadAsync());
-            var size = (uint)st.Size;
-            if (size == 0 || size > 8 * 1024 * 1024) return null;
-            var reader = new DataReader(st.GetInputStreamAt(0));
-            await WinRt.AsTask(reader.LoadAsync(size));
-            var bytes = new byte[size];
-            reader.ReadBytes(bytes);
-            string key;
-            using (var md5 = MD5.Create()) key = BitConverter.ToString(md5.ComputeHash(bytes)).Replace("-", "").Substring(0, 16).ToLowerInvariant();
-            lock (artStore)
-            {
-                artByTrack[trackKey] = key;
-                if (!artStore.ContainsKey(key))
+                if (st.Size == 0 || st.Size > 8 * 1024 * 1024) return null;
+                var size = (uint)st.Size;
+                using (var reader = new DataReader(st.GetInputStreamAt(0)))
                 {
-                    artStore[key] = bytes;
-                    artType[key] = string.IsNullOrEmpty(st.ContentType) ? "image/png" : st.ContentType;
-                    artOrder.AddLast(key);
-                    while (artOrder.Count > 24) { var old = artOrder.First.Value; artOrder.RemoveFirst(); artStore.Remove(old); artType.Remove(old); }
+                    if (AwaitResult(reader.LoadAsync(size)) != size) return null;
+                    var bytes = new byte[size];
+                    reader.ReadBytes(bytes);
+                    string key;
+                    using (var md5 = MD5.Create()) key = BitConverter.ToString(md5.ComputeHash(bytes)).Replace("-", "").Substring(0, 16).ToLowerInvariant();
+                    artwork.Put(trackKey, key, bytes, string.IsNullOrEmpty(st.ContentType) ? "image/png" : st.ContentType);
+                    return key;
                 }
             }
-            return key;
         }
 
         public byte[] GetArt(string key, out string type)
         {
-            lock (artStore)
-            {
-                byte[] b;
-                type = null;
-                if (key == null || !artStore.TryGetValue(key, out b)) return null;
-                type = artType[key];
-                return b;
-            }
+            return artwork.Get(key, out type);
         }
 
         GlobalSystemMediaTransportControlsSession Find(string id)
@@ -315,29 +354,29 @@ namespace JellyPanel
         public Task<object> Command(string action, string id, double value)
         {
             var tcs = new TaskCompletionSource<object>();
-            queue.Add(async () =>
+            if (!Enqueue(() =>
             {
-                try { tcs.SetResult(await CommandCore(action, id, value)); }
+                try { if (!workerAlive) throw new OperationCanceledException(); tcs.SetResult(CommandCore(action, id, value)); }
                 catch (Exception ex) { tcs.SetException(ex); }
-            });
+            })) tcs.SetException(new OperationCanceledException("媒體服務已停止"));
             return tcs.Task;
         }
 
-        async Task<object> CommandCore(string action, string id, double value)
+        object CommandCore(string action, string id, double value)
         {
             var s = Find(id);
             if (s == null) return false;
             bool ok = false;
             switch (action)
             {
-                case "toggle": ok = await WinRt.AsTask(s.TryTogglePlayPauseAsync()); break;
-                case "play": ok = await WinRt.AsTask(s.TryPlayAsync()); break;
-                case "pause": ok = await WinRt.AsTask(s.TryPauseAsync()); break;
-                case "next": ok = await WinRt.AsTask(s.TrySkipNextAsync()); break;
-                case "prev": ok = await WinRt.AsTask(s.TrySkipPreviousAsync()); break;
-                case "seek": ok = await WinRt.AsTask(s.TryChangePlaybackPositionAsync((long)(value * 10000000))); break;
-                case "shuffle": ok = await WinRt.AsTask(s.TryChangeShuffleActiveAsync(value > 0)); break;
-                case "repeat": ok = await WinRt.AsTask(s.TryChangeAutoRepeatModeAsync((MediaPlaybackAutoRepeatMode)(int)value)); break;
+                case "toggle": ok = AwaitResult(s.TryTogglePlayPauseAsync()); break;
+                case "play": ok = AwaitResult(s.TryPlayAsync()); break;
+                case "pause": ok = AwaitResult(s.TryPauseAsync()); break;
+                case "next": ok = AwaitResult(s.TrySkipNextAsync()); break;
+                case "prev": ok = AwaitResult(s.TrySkipPreviousAsync()); break;
+                case "seek": ok = AwaitResult(s.TryChangePlaybackPositionAsync((long)(value * 10000000))); break;
+                case "shuffle": ok = AwaitResult(s.TryChangeShuffleActiveAsync(value > 0)); break;
+                case "repeat": ok = AwaitResult(s.TryChangeAutoRepeatModeAsync((MediaPlaybackAutoRepeatMode)(int)value)); break;
             }
             Schedule();
             return ok;

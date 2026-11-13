@@ -6,7 +6,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'UI regressions failed' }
 
     # Compile the production classes against in-memory Windows substitutes.
-    # No real clipboard, registry, power settings, sleep, or listening socket is used.
+    # Windows mutations are isolated; HTTP integration uses an ephemeral loopback-only port.
     $testOut = Join-Path $env:TEMP ('JellyPanel-tests-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $testOut | Out-Null
     $game = [IO.File]::ReadAllText((Join-Path $root 'src\GameMode.cs'))
@@ -19,7 +19,9 @@ try {
     & $csc /nologo /noconfig /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
         ('/out:' + (Join-Path $testOut 'NativeTests.exe')) `
         (Join-Path $testOut 'GameMode.cs') (Join-Path $testOut 'ClipboardHistory.cs') `
-        (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $PSScriptRoot 'native.cs')
+        (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $root 'src\RemoteAccess.cs') `
+        (Join-Path $root 'src\DataFiles.cs') (Join-Path $root 'src\Store.cs') (Join-Path $root 'src\Notes.cs') (Join-Path $root 'src\Doodle.cs') `
+        (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $PSScriptRoot 'native.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling native regressions failed' }
     & (Join-Path $testOut 'NativeTests.exe') $testOut
     if ($LASTEXITCODE -ne 0) { throw 'Native regressions failed' }

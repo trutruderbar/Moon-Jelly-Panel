@@ -4,6 +4,7 @@ import { icon } from '../core/icons.js';
 import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
 import * as bridge from '../core/bridge.js';
+import { registerFlush } from '../core/persistence.js';
 import { confirmSheet, toast } from './components.js';
 
 export function notesCard() {
@@ -19,6 +20,9 @@ export function notesCard() {
     h('div.card-title', h('span', { html: icon('note') }), h('span', '便條'), h('span.sp'), addBtn, addTodoBtn, delBtn), tabs, area, todoBox);
 
   let notes = [], sel = 0, saveTimer = 0;
+  let loaded = false, dirty = false, revision = 0, pendingSave = Promise.resolve();
+  const controls = [area, todoInput, addBtn, addTodoBtn, delBtn];
+  controls.forEach(c => { c.disabled = true; });
   const isTodo = (n) => n && n.type === 'todo';
 
   const titleOf = (n) => {
@@ -41,8 +45,19 @@ export function notesCard() {
   };
 
   /** Notes are saved as a whole; typing debounces, and switching, deleting, blurring or closing flush right away. */
-  const saveNow = () => { clearTimeout(saveTimer); bridge.send('notes.save', { notes }); };
-  const save = (soon) => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, soon ? 500 : 0); };
+  const saveNow = () => {
+    clearTimeout(saveTimer);
+    pendingSave = pendingSave.catch(() => {}).then(async () => {
+      if (!loaded || !dirty) return;
+      const saving = revision;
+      await bridge.call('notes.save', { notes: structuredClone(notes) });
+      if (saving === revision) dirty = false;
+    });
+    return pendingSave;
+  };
+  const saveQuietly = () => saveNow().catch(() => toast('便條儲存失敗，內容仍保留在畫面，請稍後再試', 'xCircle'));
+  const save = (soon) => { dirty = true; revision++; clearTimeout(saveTimer); saveTimer = setTimeout(saveQuietly, soon ? 500 : 0); };
+  registerFlush(saveNow);
 
   const select = (i) => {
     sel = Math.max(0, Math.min(i, notes.length - 1));
@@ -99,9 +114,9 @@ export function notesCard() {
     if (active) active.textContent = titleOf(n);
     save(true);
   });
-  area.addEventListener('blur', saveNow);
-  window.addEventListener('beforeunload', saveNow);
-  el.flushNotes = saveNow;
+  area.addEventListener('blur', saveQuietly);
+  window.addEventListener('beforeunload', saveQuietly);
+  el.flushNotes = saveQuietly;
 
   // ---- 待辦清單 (B5)：打勾、劃掉、完成的沉底
   const renderTodo = (n) => {
@@ -151,11 +166,16 @@ export function notesCard() {
     const idx = notes.findIndex((n) => n.id === lastId);
     sel = idx >= 0 ? idx : 0;
     select(sel);
+    loaded = true;
+    controls.forEach(c => { c.disabled = false; });
   }).catch(() => {
+    if (bridge.native) { toast('便條讀取失敗，已保留原檔；請重新開啟程式再試', 'xCircle'); return; }
     // Running outside the host: keep a local note so typing still works.
     notes = notes.length ? notes : [{ id: 'a' + Date.now().toString(36), text: '', t: Date.now() }];
     sel = 0;
     select(0);
+    loaded = true;
+    controls.forEach(c => { c.disabled = false; });
   });
 
   return el;

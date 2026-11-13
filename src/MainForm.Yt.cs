@@ -65,7 +65,7 @@ namespace JellyPanel
             c.HistoryChanged += (o, a) => PostYtState();
             c.DocumentTitleChanged += (o, a) => PostYtState();
             c.NavigationStarting += (o, a) => { ytLoading = true; PostYtState(); };
-            c.NavigationCompleted += (o, a) => { ytLoading = false; PostYtState(); };
+            c.NavigationCompleted += (o, a) => { ytLoading = false; RememberBrowserUrl(); PostYtState(); };
             c.ContainsFullScreenElementChanged += (o, a) => { ytFull = c.ContainsFullScreenElement; LayoutYt(); PostYtState(); };
             c.WebMessageReceived += (o, a) =>
             {
@@ -76,7 +76,23 @@ namespace JellyPanel
                 else if (m == "touch") PostEvent("activity", null);
             };
             await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript);
-            c.Navigate(YtHome);
+            var lastUrl = store.GetString("browser.lastUrl", YtHome);
+            Uri last;
+            c.Navigate(Uri.TryCreate(lastUrl, UriKind.Absolute, out last) && (last.Scheme == "http" || last.Scheme == "https") ? last.AbsoluteUri : YtHome);
+        }
+
+        void RememberBrowserUrl()
+        {
+            Uri url;
+            var source = yt == null || yt.CoreWebView2 == null ? null : yt.CoreWebView2.Source;
+            if (Uri.TryCreate(source, UriKind.Absolute, out url) && (url.Scheme == "http" || url.Scheme == "https"))
+                store.Set("browser.lastUrl", url.AbsoluteUri);
+        }
+
+        void ApplyBrowserPolicy()
+        {
+            if (store.GetBool("browser.keepAlive", true)) { if (ytNap != null) ytNap.Stop(); }
+            else if (yt != null && !yt.Visible) NapYtLater();
         }
 
         void PostYtState()
@@ -139,6 +155,7 @@ namespace JellyPanel
 
         void NapYtNow()
         {
+            if (store.GetBool("browser.keepAlive", true)) { ytNap.Stop(); return; }
             if (yt == null) { if (ytNap != null) ytNap.Stop(); return; }
             if (yt.Visible) { ytNap.Stop(); return; }
             var c = yt.CoreWebView2;
@@ -148,9 +165,10 @@ namespace JellyPanel
         }
 
         /// <summary>整個銷毀內嵌瀏覽器（離開分頁一段時間後）。下次進入會自動重建。</summary>
-        void DisposeYt()
+        void DisposeYt(bool remember = true)
         {
             if (yt == null) return;
+            if (remember) RememberBrowserUrl();
             try
             {
                 Controls.Remove(yt);
@@ -158,6 +176,7 @@ namespace JellyPanel
             }
             catch (Exception ex) { Log.Error("yt-dispose", ex); }
             yt = null;
+            ytFull = false;
             ytWanted = false;
             MediaService.OwnWebMedia = false;
         }

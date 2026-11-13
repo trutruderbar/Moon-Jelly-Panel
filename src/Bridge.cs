@@ -62,18 +62,29 @@ namespace JellyPanel
             {
                 // ---------------------------------------------------------- app
                 case "app.init":
+                    panelReady = true;
                     return Task.FromResult<object>(new Dictionary<string, object>
                     {
                         { "settings", store.All() }, { "win", WinState() }, { "albumRoot", album.Root },
                         { "autostarted", Program.AutoStarted }, { "version", typeof(Program).Assembly.GetName().Version.ToString(3) }
                     });
                 case "app.quit": BeginInvoke(new Action(Close)); return Done;
+                case "app.flushDone":
+                    if (flushCompletion != null && (int)Json.Num(a, "id") == flushRequest)
+                    {
+                        if (Json.Bool(a, "ok")) flushCompletion.TrySetResult(true);
+                        else flushCompletion.TrySetException(new IOException(Json.Str(a, "error", "儲存尚未完成")));
+                    }
+                    return Done;
                 case "app.log": Log.Info("js: " + Json.Str(a, "msg", "")); return Done;
 
                 case "store.set":
                     store.Set(Json.Str(a, "key"), Json.Get(a, "value"));
                     if (Json.Str(a, "key") == "net.pingHost") sys.PingHost = Json.Str(a, "value", "1.1.1.1");
+                    if (Json.Str(a, "key") == "monitor.fps") sys.WantFps = Json.Bool(a, "value");
+                    if (Json.Str(a, "key") == "browser.keepAlive") ApplyBrowserPolicy();
                     return Done;
+                case "store.flush": return saves.Run(() => { store.Flush(); return true; });
 
                 case "sub.set":
                     if (a.ContainsKey("procs")) sys.WantProcs = Json.Bool(a, "procs");
@@ -237,7 +248,7 @@ namespace JellyPanel
                 case "notes.save":
                     {
                         var notes = Json.List(a, "notes");
-                        return Task.Run(() => { NotesStore.Save(notes); return (object)true; });
+                        return saves.Run(() => { NotesStore.Save(notes); return (object)true; });
                     }
 
                 // ---------------------------------------------------------- doodle pad
@@ -246,7 +257,7 @@ namespace JellyPanel
                 case "draw.autosave":
                     {
                         var data = Json.Str(a, "data");
-                        return Task.Run(() => { DoodleStore.Autosave(data); return (object)true; });
+                        return saves.Run(() => { DoodleStore.Autosave(data); return (object)true; });
                     }
                 case "draw.save":
                     return Task.Run(() => (object)DoodleStore.Save(Json.Str(a, "data")));

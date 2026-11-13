@@ -12,6 +12,17 @@ import { initStandby } from './fx/standby.js';
 import { appForSession } from './core/art.js';
 import { rememberMediaApp } from './core/actions.js';
 import { toast } from './ui/components.js';
+import { flushAll } from './core/persistence.js';
+
+bridge.on('app.flush', async ({ id }) => {
+  document.documentElement.inert = true;
+  try { await flushAll(); bridge.send('app.flushDone', { id, ok: true }); }
+  catch (error) {
+    document.documentElement.inert = false;
+    bridge.send('app.flushDone', { id, ok: false, error: error.message || String(error) });
+  }
+});
+bridge.on('app.flushCanceled', () => { document.documentElement.inert = false; });
 
 register('home', () => import('./pages/home.js'));
 register('monitor', () => import('./pages/monitor.js'));

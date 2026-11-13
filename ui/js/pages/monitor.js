@@ -109,7 +109,7 @@ function gpuCard() {
     // 編碼/解碼欄在沒有 NVIDIA 資料時改顯示遊戲 FPS
     const hasEnc = g.enc != null;
     show(encS, hasEnc || live.fps > 0);
-    enc.textContent = hasEnc ? `${g.enc}% / ${g.dec ?? 0}%` : (live.fps > 0 ? `FPS ${live.fps}` : '');
+    enc.textContent = hasEnc ? `${g.enc}% / ${g.dec ?? 0}%` : (live.fps > 0 ? `≈ FPS ${live.fps}` : '');
     ch.draw(g.temp != null ? [live.hist.gpu, live.hist.gpuTemp] : [live.hist.gpu]);
   };
   return el;

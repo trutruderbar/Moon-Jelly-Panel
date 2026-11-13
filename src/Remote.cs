@@ -1,124 +1,143 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace JellyPanel
 {
-    /// <summary>
-    /// 手機遙控（C5）：TcpListener 上的極小 HTTP 伺服器（不需要管理員權限）。
-    /// 手機瀏覽器開 http://電腦IP:8899/?k=授權碼 → 大按鈕控制播放/音量/截圖/鎖定/睡眠。
-    /// 只接受白名單內的動作；MainForm 會把 Handler 掛上來，命令統一回到 UI 執行緒執行。
-    /// </summary>
     static class Remote
     {
         const int Port = 8899;
+        static readonly object gate = new object();
+        static readonly RemoteAccess access = new RemoteAccess();
+        static readonly SemaphoreSlim clients = new SemaphoreSlim(16, 16);
         static TcpListener listener;
+        static string address;
         static volatile bool running;
-        static string code;
-        public static Action<string, string> Handler; // (cmd, arg) — 在 UI 執行緒執行
+        public static Action<string, string> Handler;
 
+        static bool PrivateAddress(IPAddress ip)
+        {
+            var b = ip.GetAddressBytes();
+            return b.Length == 4 && (b[0] == 10 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] >= 16 && b[1] <= 31);
+        }
+        static List<object> Interfaces()
+        {
+            var result = new List<KeyValuePair<bool, object>>();
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                try
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback || nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    var properties = nic.GetIPProperties();
+                    foreach (var ip in properties.UnicastAddresses)
+                        if (ip.Address.AddressFamily == AddressFamily.InterNetwork && PrivateAddress(ip.Address))
+                            result.Add(new KeyValuePair<bool, object>(properties.GatewayAddresses.Count > 0, new Dictionary<string, object> { { "ip", ip.Address.ToString() }, { "label", nic.Name + " · " + ip.Address } }));
+                }
+                catch (NetworkInformationException) { }
+            }
+            return result.OrderByDescending(i => i.Key).Select(i => i.Value).ToList();
+        }
         public static Dictionary<string, object> Get()
         {
-            return new Dictionary<string, object>
+            lock (gate)
             {
-                { "on", running }, { "port", Port }, { "code", code ?? "" }, { "ip", LanIp() },
-                { "url", running ? "http://" + LanIp() + ":" + Port + "/?k=" + (code ?? "") : null }
-            };
+                var interfaces = Interfaces();
+                var ip = address ?? (interfaces.Count == 0 ? "" : Json.Str(Json.Obj(interfaces[0]), "ip"));
+                return new Dictionary<string, object>
+                {
+                    { "on", running }, { "port", Port }, { "ip", ip }, { "interfaces", interfaces },
+                    { "expiresAt", running ? access.Expires.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss") : null },
+                    { "url", running ? "http://" + address + ":" + Port + "/#k=" + access.Token : null }
+                };
+            }
         }
-
         public static Dictionary<string, object> Set(Dictionary<string, object> a)
         {
-            bool want = Json.Bool(a, "on");
-            lock ("remote")
+            lock (gate)
             {
-                if (want && !running)
+                if (!Json.Bool(a, "on")) { Stop(); return Get(); }
+                var ip = Json.Str(a, "ip", address);
+                var interfaces = Interfaces();
+                if (string.IsNullOrEmpty(ip) && interfaces.Count > 0) ip = Json.Str(Json.Obj(interfaces[0]), "ip");
+                if (!interfaces.Any(i => Json.Str(Json.Obj(i), "ip") == ip)) throw new InvalidOperationException("沒有可用的區域網路位址，請先連上 Wi-Fi 或有線區網");
+                if (running && ip == address && !Json.Bool(a, "rotate")) return Get();
+                Stop();
+                var owner = new TcpListener(IPAddress.Parse(ip), Port);
+                try
                 {
-                    if (string.IsNullOrEmpty(code))
-                    {
-                        var r = new Random();
-                        code = r.Next(1000, 9999).ToString();
-                    }
-                    try
-                    {
-                        listener = new TcpListener(System.Net.IPAddress.Any, Port);
-                        listener.Start();
-                        running = true;
-                        var t = new Thread(AcceptLoop) { IsBackground = true, Name = "remote" };
-                        t.Start();
-                    }
-                    catch (Exception ex) { Log.Error("remote", ex); running = false; }
+                    owner.Start();
+                    address = ip;
+                    listener = owner;
+                    access.Issue(DateTime.UtcNow);
+                    running = true;
+                    new Thread(() => AcceptLoop(owner)) { IsBackground = true, Name = "remote" }.Start();
                 }
-                else if (!want && running)
+                catch { owner.Stop(); running = false; access.Revoke(); throw; }
+                return Get();
+            }
+        }
+        public static void Stop()
+        {
+            lock (gate)
+            {
+                running = false;
+                access.Revoke();
+                if (listener != null) listener.Stop();
+                listener = null;
+            }
+        }
+        static bool Current(TcpListener owner) { lock (gate) return running && ReferenceEquals(owner, listener); }
+        static void AcceptLoop(TcpListener owner)
+        {
+            while (Current(owner))
+            {
+                TcpClient client;
+                try { client = owner.AcceptTcpClient(); } catch { break; }
+                if (!clients.Wait(0)) { client.Close(); continue; }
+                ThreadPool.QueueUserWorkItem(_ => { try { Serve(client, owner); } finally { clients.Release(); } });
+            }
+        }
+        static void Serve(TcpClient client, TcpListener owner)
+        {
+            using (client)
+            {
+                client.ReceiveTimeout = 4000;
+                client.SendTimeout = 4000;
+                try
                 {
-                    running = false;
-                    try { listener.Stop(); } catch { }
-                }
-            }
-            return Get();
-        }
-
-        static string LanIp()
-        {
-            try
-            {
-                foreach (var ip in System.Net.Dns.GetHostEntry(System.Net.Dns.GetHostName()).AddressList)
-                    if (ip.AddressFamily == AddressFamily.InterNetwork && !System.Net.IPAddress.Loopback.Equals(ip))
-                        return ip.ToString();
-            }
-            catch { }
-            return "127.0.0.1";
-        }
-
-        static void AcceptLoop()
-        {
-            while (running)
-            {
-                TcpClient c;
-                try { c = listener.AcceptTcpClientAsync().GetAwaiter().GetResult(); }
-                catch { break; }
-                var cl = c;
-                ThreadPool.QueueUserWorkItem(_ => Serve(cl));
-            }
-        }
-
-        static void Serve(TcpClient client)
-        {
-            try
-            {
-                client.ReceiveTimeout = 4000; client.SendTimeout = 4000;
-                using (client)
-                using (var s = client.GetStream())
-                {
-                    var buf = new byte[8192];
-                    var sb = new StringBuilder();
-                    int n;
-                    do { n = s.Read(buf, 0, buf.Length); sb.Append(Encoding.UTF8.GetString(buf, 0, n)); }
-                    while (n > 0 && !sb.ToString().Contains("\r\n\r\n") && sb.Length < 8192);
-                    var req = sb.ToString();
-                    var line = req.Length > 0 ? req.Split('\n')[0].Trim() : "";
-                    int q = line.IndexOf('?'), sp = line.LastIndexOf(' ');
-                    if (!line.StartsWith("GET") || q <= 0 || sp <= q) { Reply(s, 400, "bad request"); return; }
-                    var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var part in line.Substring(q + 1, sp - q - 1).Split('&'))
+                    using (var stream = client.GetStream())
                     {
-                        int eq = part.IndexOf('=');
-                        if (eq < 0) continue;
-                        args[Uri.UnescapeDataString(part.Substring(0, eq))] = Uri.UnescapeDataString(part.Substring(eq + 1).Replace('+', ' '));
+                        RemoteRequest request;
+                        try { request = RemoteRequest.Read(stream); }
+                        catch (InvalidDataException) { Reply(stream, 400, "bad request"); return; }
+                        if (!Current(owner)) { Reply(stream, 403, "pairing revoked"); return; }
+                        if (request.Method == "GET" && request.Path == "/") { Reply(stream, 200, Page()); return; }
+                        if (request.Path != "/api") { Reply(stream, 404, "not found"); return; }
+                        if (request.Method != "POST") { Reply(stream, 405, "POST required"); return; }
+                        string origin;
+                        if (request.Headers.TryGetValue("Origin", out origin) && origin != "http://" + address + ":" + Port) { Reply(stream, 403, "forbidden origin"); return; }
+                        string auth;
+                        request.Headers.TryGetValue("Authorization", out auth);
+                        var token = auth != null && auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth.Substring(7) : null;
+                        int status = access.Authorize(token, ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString(), DateTime.UtcNow);
+                        if (status != 200) { Reply(stream, status, "pairing rejected"); return; }
+                        string cmd, arg;
+                        request.Args.TryGetValue("cmd", out cmd);
+                        request.Args.TryGetValue("arg", out arg);
+                        if (!Dispatch(cmd, arg ?? "")) { Reply(stream, 400, "{\"ok\":false}"); return; }
+                        Reply(stream, 200, "{\"ok\":true}");
                     }
-                    if (args.Try("k") != code) { Reply(s, 403, "forbidden"); return; }
-                    var cmd = args.Try("cmd");
-                    if (string.IsNullOrEmpty(cmd)) { Reply(s, 200, Page()); return; }
-                    if (!Dispatch(cmd, args.Try("arg") ?? "")) { Reply(s, 400, "{\"ok\":false}"); return; }
-                    Reply(s, 200, "{\"ok\":true}");
                 }
+                catch (IOException) { }
+                catch (Exception ex) { Log.Error("remote-request", ex); }
             }
-            catch { }
         }
-
-        /// <summary>白名單：其餘一律忽略。動作丟回 UI 執行緒。</summary>
         static bool Dispatch(string cmd, string arg)
         {
             switch (cmd)
@@ -160,20 +179,21 @@ background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.06));b
 <div class=""row""><button class=""btn"" onclick=""m('volmute')"">🔊</button><button class=""btn sm"" onclick=""q('shot')"">📷</button><button class=""btn sm"" onclick=""q('lock')"">🔒</button></div>
 <label class=""lbl"">音量<input id=""vol"" type=""range"" min=""0"" max=""1"" step=""0.01"" oninput=""v(this.value)""></label>
 <div class=""row""><button class=""btn sm"" onclick=""s(30)"">睡 30 分</button><button class=""btn sm"" onclick=""s(60)"">睡 1 時</button><button class=""btn sm"" onclick=""s(0)"">取消</button></div>
-<p class=""lbl"">這頁只在同一個 Wi-Fi 下有效</p>
-<script>var K=location.search;function q(c,a){fetch('/api'+K+'&cmd='+c+(a?'&arg='+encodeURIComponent(a):''))}
-function m(k){q('media',k)}function v(x){q('volume',x)}function s(x){q('sleep',x)}</script></html>";
+<p class=""lbl"">僅供已配對的裝置使用；連線期限為 12 小時</p>
+<p id=""status"" class=""lbl""></p><script>var K=new URLSearchParams(location.hash.slice(1)).get('k')||sessionStorage.getItem('jelly-key')||'';
+if(K){sessionStorage.setItem('jelly-key',K);history.replaceState(null,'',location.pathname)}
+async function q(c,a){try{var r=await fetch('/api',{method:'POST',headers:{'Authorization':'Bearer '+K,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({cmd:c,arg:a==null?'':String(a)})});if(!r.ok)throw Error(r.status===403?'配對已失效，請在電腦上重新複製連結':r.status===429?'嘗試過多，請稍候再試':'操作失敗');document.getElementById('status').textContent='';}catch(e){document.getElementById('status').textContent=e.message}}
+var volumePending=null,volumeBusy=false;async function sendVolume(){volumeBusy=true;while(volumePending!==null){var x=volumePending;volumePending=null;await q('volume',x);await new Promise(r=>setTimeout(r,80))}volumeBusy=false}
+function m(k){q('media',k)}function v(x){volumePending=x;if(!volumeBusy)sendVolume()}function s(x){q('sleep',x)}</script></html>";
         }
 
-        static void Reply(NetworkStream s, int code, string body)
+        static void Reply(NetworkStream stream, int status, string body)
         {
-            var reason = code == 200 ? "OK" : code == 403 ? "Forbidden" : "Bad Request";
-            var head = "HTTP/1.1 " + code + " " + reason + "\r\nContent-Type: text/" + (body.StartsWith("<") ? "html" : "plain") + "; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n\r\n";
-            var bytes = Encoding.UTF8.GetBytes(head + body);
-            try { s.Write(bytes, 0, bytes.Length); } catch { }
+            string reason = status == 200 ? "OK" : status == 403 ? "Forbidden" : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" : status == 429 ? "Too Many Requests" : "Bad Request";
+            var type = body.StartsWith("<") ? "text/html" : body.StartsWith("{") ? "application/json" : "text/plain";
+            var header = "HTTP/1.1 " + status + " " + reason + "\r\nContent-Type: " + type + "; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n\r\n";
+            var bytes = Encoding.UTF8.GetBytes(header + body);
+            stream.Write(bytes, 0, bytes.Length);
         }
-
-        static string Try(this Dictionary<string, string> d, string k) { string v; return d.TryGetValue(k, out v) ? v : null; }
     }
 }
-

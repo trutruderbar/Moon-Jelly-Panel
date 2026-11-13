@@ -16,7 +16,7 @@ namespace JellyPanel
 
         public Store()
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JellyPanel");
+            var dir = DataFiles.ConfigDir;
             Directory.CreateDirectory(dir);
             path = Path.Combine(dir, "settings.json");
             try
@@ -28,7 +28,7 @@ namespace JellyPanel
                 }
             }
             catch (Exception ex) { Log.Error("store-load", ex); }
-            saveTimer = new Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+            saveTimer = new Timer(_ => Save(false), null, Timeout.Infinite, Timeout.Infinite);
         }
 
         public object Get(string key)
@@ -78,10 +78,10 @@ namespace JellyPanel
         public void Flush()
         {
             saveTimer.Change(Timeout.Infinite, Timeout.Infinite);
-            Save();
+            Save(true);
         }
 
-        void Save()
+        void Save(bool reportFailure)
         {
             // The save timer runs on a thread-pool thread and Flush() calls this from the UI thread:
             // the whole write stays inside the lock so two saves can never fight over the temp file.
@@ -90,13 +90,10 @@ namespace JellyPanel
                 lock (gate)
                 {
                     var json = Json.Serialize(data);
-                    var tmp = path + ".tmp";
-                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                    if (File.Exists(path)) File.Replace(tmp, path, null);
-                    else File.Move(tmp, path);
+                    DataFiles.WriteText(path, json);
                 }
             }
-            catch (Exception ex) { Log.Error("store-save", ex); }
+            catch (Exception ex) { Log.Error("store-save", ex); if (reportFailure) throw; }
         }
     }
 }

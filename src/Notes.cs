@@ -18,7 +18,7 @@ namespace JellyPanel
         {
             if (path == null)
             {
-                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JellyPanel");
+                var dir = DataFiles.ConfigDir;
                 Directory.CreateDirectory(dir);
                 path = Path.Combine(dir, "notes.json");
             }
@@ -34,9 +34,10 @@ namespace JellyPanel
                     var p = FilePath();
                     if (!File.Exists(p)) return new List<object>();
                     var d = Json.Obj(Json.Parse(File.ReadAllText(p, Encoding.UTF8)));
-                    return d == null ? new List<object>() : Json.List(d, "notes");
+                    if (d == null || !(Json.Get(d, "notes") is object[])) throw new InvalidDataException("便條資料格式錯誤");
+                    return Json.List(d, "notes");
                 }
-                catch (Exception ex) { Log.Error("notes-load", ex); return new List<object>(); }
+                catch (Exception ex) { Log.Error("notes-load", ex); throw; }
             }
         }
 
@@ -49,13 +50,10 @@ namespace JellyPanel
                 lock (gate)
                 {
                     var p = FilePath();
-                    var tmp = p + ".tmp";
-                    File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                    if (File.Exists(p)) File.Replace(tmp, p, null);
-                    else File.Move(tmp, p);
+                    DataFiles.WriteText(p, json);
                 }
             }
-            catch (Exception ex) { Log.Error("notes-save", ex); }
+            catch (Exception ex) { Log.Error("notes-save", ex); throw; }
         }
     }
 }

@@ -1,5 +1,6 @@
 // Settings with defaults; persisted by the native host (settings.json).
-import { send } from './bridge.js';
+import { send, call } from './bridge.js';
+import { registerFlush } from './persistence.js';
 
 const defaults = {
   theme: 'jelly',
@@ -24,11 +25,15 @@ const defaults = {
   'procs.sort': 'cpu',
   'net.pingHost': '1.1.1.1',
   'media.apps': [],
+  'monitor.fps': true,
+  'browser.keepAlive': true,
 };
 
 let data = {};
 const subs = new Map();
 const timers = {};
+const dirty = new Map();
+let revision = 0;
 
 export const store = {
   init(settings) {
@@ -40,6 +45,7 @@ export const store = {
   },
   set(k, v) {
     data[k] = v;
+    dirty.set(k, ++revision);
     clearTimeout(timers[k]);
     timers[k] = setTimeout(() => send('store.set', { key: k, value: data[k] }), 350);
     for (const fn of subs.get(k) || []) fn(v);
@@ -50,4 +56,13 @@ export const store = {
     subs.get(k).add(fn);
     return () => subs.get(k).delete(fn);
   },
+  async flush() {
+    const keys = [...dirty];
+    for (const [k] of keys) clearTimeout(timers[k]);
+    await Promise.all(keys.map(([key]) => call('store.set', { key, value: data[key] })));
+    await call('store.flush');
+    for (const [k, version] of keys) if (dirty.get(k) === version) dirty.delete(k);
+  },
 };
+
+registerFlush(() => store.flush());

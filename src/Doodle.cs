@@ -14,7 +14,7 @@ namespace JellyPanel
 
         static string AutoPath()
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "JellyPanel");
+            var dir = DataFiles.ConfigDir;
             Directory.CreateDirectory(dir);
             return Path.Combine(dir, "doodle.png");
         }
@@ -24,21 +24,24 @@ namespace JellyPanel
         {
             try
             {
-                var p = AutoPath();
-                return File.Exists(p) ? Convert.ToBase64String(File.ReadAllBytes(p)) : null;
+                lock (gate)
+                {
+                    var p = AutoPath();
+                    return File.Exists(p) ? Convert.ToBase64String(File.ReadAllBytes(p)) : null;
+                }
             }
-            catch (Exception ex) { Log.Error("doodle-load", ex); return null; }
+            catch (Exception ex) { Log.Error("doodle-load", ex); throw; }
         }
 
         public static void Autosave(string base64)
         {
             var bytes = Decode(base64);
-            if (bytes == null) return;
+            if (bytes == null) throw new InvalidOperationException("沒有收到有效的圖片資料");
             try
             {
-                lock (gate) File.WriteAllBytes(AutoPath(), bytes);
+                lock (gate) DataFiles.WriteBytes(AutoPath(), bytes);
             }
-            catch (Exception ex) { Log.Error("doodle-autosave", ex); }
+            catch (Exception ex) { Log.Error("doodle-autosave", ex); throw; }
         }
 
         /// <summary>Writes a PNG into the user's Pictures folder and returns the full path.</summary>

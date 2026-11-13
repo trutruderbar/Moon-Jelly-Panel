@@ -1,5 +1,19 @@
 # Jelly Panel changes
 
+## 1.3.2.0 — 2026-11-13
+
+Follow-up hardening from the review (D01–D06):
+
+- Wait for settings, notes, drawing autosaves and picture exports before closing. Serialize writes, atomically replace saved data, surface write failures, and keep the window open so a failed save can be retried. Builds now request a normal exit instead of force-killing the app.
+- Replace four-digit remote pairing with random 256-bit tokens that expire after 12 hours. Bind only the selected private IPv4 address, revoke old tokens on re-pairing, move credentials out of request URLs, require authenticated POST actions, reject foreign origins, and limit failed attempts and concurrent clients. The remote page uses HTTP on the selected trusted LAN; TLS is not added.
+- Persist foreground usage by local date, split samples at midnight, retain 31 days, and flush periodically and on exit.
+- Add an independent estimated-FPS switch, label capture-based readings as estimates, and close capture resources when disabled. Reset counters atomically and resize the frame pool after releasing its old frame.
+- Keep media calls on their worker, cancel pending operations during exit, unhook ended sessions, release artwork streams, and bound both image bytes and track metadata.
+- Add a browser-page retention option (enabled by default). When releasing idle pages is selected, restore the last HTTP(S) URL on the next visit; the URL also survives restarting the app. Form contents and navigation history survive page switches only while the browser page is retained.
+- Fix an additional first-stroke race found by the real WebView2 smoke test: initialize the drawing bitmap before accepting input.
+
+Validation: 20 JavaScript checks, 114 native checks (including an ephemeral loopback HTTP integration test), production compilation, and a hidden real-WebView2 smoke test for canvas preservation, close-time persistence, browser retention/URL restoration and media-worker cleanup. Test data and WebView2 caches use temporary folders. Physical touch, mixed-DPI displays, mobile LAN access and actual sleep/resume still need device testing.
+
 ## 1.3.1.0 — 2026-11-13
 
 Fixes from the November 13 review (B01–B10):

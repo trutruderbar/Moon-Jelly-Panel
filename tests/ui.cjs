@@ -21,6 +21,7 @@ function dom() {
       replaceChildren(...children) { this.children = children; },
       addEventListener(name, fn) { this.events[name] = fn; },
       querySelector() { return h('span'); },
+      scrollTo() {},
       getAnimations: () => animations,
       animate() {
         const a = { cancel() { clearTimeout(a.timer); } };
@@ -124,7 +125,7 @@ test('rapidly returning to a fading page leaves just that page visible', async (
 });
 
 function drawContext() {
-  const ctx = vm.createContext({ console, Uint8Array, Uint8ClampedArray, Math, window: { devicePixelRatio: 1 }, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), hexToRgb: () => [255, 255, 255] });
+  const ctx = vm.createContext({ console, Uint8Array, Uint8ClampedArray, Math, window: { devicePixelRatio: 1 }, registerFlush() {}, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), hexToRgb: () => [255, 255, 255] });
   vm.runInContext(script('ui/js/pages/draw.js'), ctx);
   return ctx;
 }
@@ -165,6 +166,26 @@ test('new drawings initialize once and saved drawings keep their original resolu
   assert.equal(vm.runInContext('canvas.width', ctx), 1024);
   assert.equal(vm.runInContext('canvas.height', ctx), 768);
   assert.equal(vm.runInContext('busy', ctx), false);
+});
+
+test('the first stroke initializes the bitmap before a delayed resize callback can clear it', () => {
+  const ctx = drawContext();
+  vm.runInContext(`
+    const operations=[];
+    const pen={fillRect(){operations.push('blank')},beginPath(){},arc(){},fill(){operations.push('stroke')}};
+    cssVar=()=> '#ff6ea2';
+    canvas={width:300,height:150,clientWidth:800,clientHeight:600,events:{},
+      getContext:()=>pen,toBlob:fn=>fn(null),setPointerCapture(){},
+      getBoundingClientRect:()=>({left:0,top:0,width:800,height:600}),
+      addEventListener(name,fn){this.events[name]=fn}};
+    busy=false;bitmapReady=false;
+  `, ctx);
+  const source = read('ui/js/pages/draw.js');
+  const start = source.indexOf("    canvas.addEventListener('pointerdown'");
+  const end = source.indexOf("    canvas.addEventListener('pointermove'", start);
+  vm.runInContext(source.slice(start, end) + "\ncanvas.events.pointerdown({isPrimary:true,pointerId:1,clientX:400,clientY:300,preventDefault(){}}); syncSize();", ctx);
+  assert.equal(vm.runInContext('canvas.width', ctx), 800);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(operations)', ctx)), ['blank', 'stroke']);
 });
 
 function filled(w, h, pixels, x = 0, y = 0) {
@@ -248,4 +269,178 @@ test('an older clipboard response cannot replace a newer list', async () => {
   await first;
   const list = t.elements.find(e => e.selector === 'div.clip-list');
   assert.equal(list.children[0].children[0].textContent, 'new');
+});
+
+test('closing waits for every writer, reports failure, and can retry', async () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(script('ui/js/core/persistence.js'), ctx);
+  const api = vm.runInContext('({registerFlush,flushAll})', ctx);
+  let finish, finished = false, attempts = 0;
+  api.registerFlush(() => { if (++attempts === 1) throw new Error('disk unavailable'); });
+  const off = api.registerFlush(() => new Promise(resolve => { finish = resolve; }));
+  const pending = api.flushAll();
+  assert.equal(api.flushAll(), pending);
+  pending.catch(() => { finished = true; });
+  await settle();
+  assert.equal(finished, false, 'one failed writer must not abandon another active writer');
+  finish();
+  await assert.rejects(pending, /disk unavailable/);
+  off();
+  await api.flushAll();
+  assert.equal(attempts, 2);
+});
+
+function settingsContext() {
+  const calls = [], flushers = [], timers = new Map();
+  const ctx = vm.createContext({
+    structuredClone, registerFlush: fn => flushers.push(fn),
+    setTimeout(fn) { const id = timers.size + 1; timers.set(id, fn); return id; },
+    clearTimeout: id => timers.delete(id),
+    send: (...args) => calls.push(args),
+    call: async (...args) => { calls.push(args); return true; },
+  });
+  vm.runInContext(script('ui/js/core/store.js'), ctx);
+  return { ctx, calls, flushers, timers, store: vm.runInContext('store', ctx) };
+}
+
+test('settings flush sends unsent edits and awaits durable storage', async () => {
+  const t = settingsContext();
+  t.store.init({});
+  t.store.set('theme', 'dark');
+  assert.equal(t.calls.length, 0);
+  await t.flushers[0]();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.calls)), [['store.set', { key: 'theme', value: 'dark' }], ['store.flush']]);
+  assert.equal(t.timers.size, 0);
+});
+
+test('failed settings writes remain dirty, and edits during a flush are not discarded', async () => {
+  const t = settingsContext();
+  t.store.init({});
+  t.store.set('theme', 'dark');
+  t.ctx.call = async () => { throw new Error('write failed'); };
+  await assert.rejects(t.store.flush(), /write failed/);
+  let complete;
+  t.ctx.call = async (...args) => {
+    t.calls.push(args);
+    if (args[0] === 'store.flush') await new Promise(resolve => { complete = resolve; });
+  };
+  const saving = t.store.flush();
+  await settle();
+  t.store.set('theme', 'light');
+  complete();
+  await saving;
+  t.ctx.call = async (...args) => { t.calls.push(args); return true; };
+  await t.store.flush();
+  const writes = t.calls.filter(c => c[0] === 'store.set');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1][1].value, 'light');
+});
+
+test('notes never save an empty loading state, and failed edits can be retried', async () => {
+  const d = dom(), flushers = [], calls = [];
+  let load, rejectWrite = true;
+  const ctx = vm.createContext({
+    h: d.h, icon: () => '', structuredClone, setTimeout, clearTimeout,
+    registerFlush: fn => flushers.push(fn), window: { addEventListener() {} },
+    sfx: { tick() {}, pop() {} }, toast() {},
+    store: { get() { return null; }, set() {} },
+    bridge: { native: true, call: async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === 'notes.list') return new Promise(resolve => { load = resolve; });
+      if (rejectWrite) throw new Error('disk full');
+      return true;
+    } },
+  });
+  vm.runInContext(script('ui/js/ui/notes.js') + '\nnotesCard();', ctx);
+  await flushers[0]();
+  assert.equal(calls.filter(c => c.cmd === 'notes.save').length, 0);
+  const area = d.elements.find(e => e.selector === 'textarea.note-area');
+  assert.equal(area.disabled, true);
+  load([{ id: 'original', text: 'saved' }]);
+  await settle();
+  assert.equal(area.disabled, false);
+  area.value = 'last edit';
+  area.events.input();
+  await assert.rejects(flushers[0](), /disk full/);
+  rejectWrite = false;
+  await flushers[0]();
+  const writes = calls.filter(c => c.cmd === 'notes.save');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].args.notes[0].text, 'last edit');
+});
+
+test('drawing flush waits for acknowledgement and retains failed or newer edits', async () => {
+  const ctx = drawContext(), writes = [];
+  ctx.setTimeout = setTimeout; ctx.clearTimeout = clearTimeout;
+  let complete, fail = false;
+  ctx.bridge = { call: async (cmd, args) => {
+    writes.push({ cmd, args });
+    if (fail) throw new Error('disk full');
+    await new Promise(resolve => { complete = resolve; });
+  } };
+  vm.runInContext(`
+    canvas = { toBlob: fn => fn({}) };
+    FileReader = class { readAsDataURL(){this.result='data:image/png;base64,test';this.onload();} };
+    dirty=true; revision=1;
+  `, ctx);
+  const saving = vm.runInContext('flushDrawing()', ctx);
+  await settle();
+  assert.equal(vm.runInContext('dirty', ctx), true);
+  vm.runInContext('revision++;', ctx);
+  complete();
+  await saving;
+  assert.equal(vm.runInContext('dirty', ctx), true);
+  fail = true;
+  await assert.rejects(vm.runInContext('flushDrawing()', ctx), /disk full/);
+  assert.equal(vm.runInContext('dirty', ctx), true);
+  fail = false;
+  const retry = vm.runInContext('flushDrawing()', ctx);
+  await settle(); complete(); await retry;
+  assert.equal(vm.runInContext('dirty', ctx), false);
+  assert.equal(writes.length, 3);
+});
+
+function remotePage() {
+  const source = read('src/Remote.cs');
+  const start = source.indexOf('<script>') + '<script>'.length;
+  const code = source.slice(start, source.indexOf('</script>', start)).replace(/""/g, '"');
+  const requests = [], session = new Map(), status = { textContent: '' };
+  const ctx = vm.createContext({
+    URLSearchParams, location: { hash: '#k=test-pairing', pathname: '/' },
+    sessionStorage: { getItem: k => session.get(k), setItem: (k, v) => session.set(k, v) },
+    history: { replaceState(...args) { ctx.historyArgs = args; } },
+    document: { getElementById: () => status }, setTimeout: fn => setTimeout(fn, 0),
+    fetch: async (url, options) => { requests.push({ url, options }); return { ok: true }; },
+  });
+  vm.runInContext(code, ctx);
+  return { ctx, requests, session, status };
+}
+
+test('remote page keeps pairing out of request URLs and sends authenticated POST commands', async () => {
+  const t = remotePage();
+  await vm.runInContext("q('shot')", t.ctx);
+  assert.equal(t.requests[0].url, '/api');
+  assert.equal(t.requests[0].options.method, 'POST');
+  assert.equal(t.requests[0].options.headers.Authorization, 'Bearer test-pairing');
+  assert.equal(t.requests[0].options.body.get('cmd'), 'shot');
+  assert.equal(t.session.get('jelly-key'), 'test-pairing');
+  assert.equal(t.ctx.historyArgs[2], '/');
+  t.ctx.fetch = async () => ({ ok: false, status: 403 });
+  await vm.runInContext("q('lock')", t.ctx);
+  assert.match(t.status.textContent, /配對已失效/);
+});
+
+test('remote volume sends the latest slider value without overlapping request batches', async () => {
+  const t = remotePage();
+  let finish;
+  t.ctx.fetch = async (url, options) => { t.requests.push({ url, options }); await new Promise(resolve => { finish = resolve; }); return { ok: true }; };
+  vm.runInContext("v('.1');v('.2');v('.3');", t.ctx);
+  await settle();
+  assert.equal(t.requests.length, 1);
+  finish();
+  await settle();
+  assert.equal(t.requests.length, 2);
+  assert.equal(t.requests[1].options.body.get('arg'), '.3');
+  finish();
+  await settle();
 });

@@ -16,6 +16,10 @@ namespace JellyPanel
         const string AppOrigin = "https://app.jellypanel/";
 
         readonly Store store = new Store();
+        readonly SaveQueue saves = new SaveQueue();
+        bool panelReady, closing, closeReady;
+        int flushRequest;
+        TaskCompletionSource<bool> flushCompletion;
         readonly WebView2 web;
         WebView2 yt;
         CoreWebView2Environment env;
@@ -144,17 +148,52 @@ namespace JellyPanel
             StartServices();
         }
 
-        protected override void OnFormClosing(FormClosingEventArgs e)
+        protected override async void OnFormClosing(FormClosingEventArgs e)
         {
+            if (closeReady) { base.OnFormClosing(e); return; }
+            e.Cancel = true;
+            base.OnFormClosing(e);
+            if (closing) return;
+            closing = true;
+            try
+            {
+                if (panelReady && web.CoreWebView2 != null)
+                {
+                    flushCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    PostEvent("app.flush", new Dictionary<string, object> { { "id", ++flushRequest } });
+                    if (await Task.WhenAny(flushCompletion.Task, Task.Delay(10000)) != flushCompletion.Task)
+                        throw new TimeoutException("等待畫面儲存逾時，請稍後再試");
+                    await flushCompletion.Task;
+                }
+                await saves.Drain();
+                RememberBrowserUrl();
+                await Task.Run(() => sys.FlushUsage());
+                SaveBounds();
+                store.Flush();
+            }
+            catch (Exception ex)
+            {
+                closing = false;
+                PostEvent("app.flushCanceled", null);
+                Log.Error("close-save", ex);
+                MessageBox.Show(this, "儲存尚未完成，已保留視窗。\n\n" + ex.Message, "Jelly Panel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            finally { flushCompletion = null; }
             GameMode.Stop(); // Restore before the audio worker exits; Auto() can no longer reopen it.
-            SaveBounds();
-            store.Flush();
+            Remote.Stop();
+            Remote.Handler = null;
+            if (ytNap != null) { ytNap.Stop(); ytNap.Dispose(); }
+            DisposeYt(false);
+            if (media != null) media.Stop();
             try { audio.Stop(); sys.Stop(); } catch { }
             try { Native.RemoveClipboardFormatListener(Handle); } catch { }
             Clip.OnChanged = null;
             try { Native.UnregisterHotKey(Handle, 1); } catch { }
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
-            base.OnFormClosing(e);
+            closeReady = true;
+            closing = false;
+            BeginInvoke(new Action(Close));
         }
 
         /// <summary>B3：跨螢幕框選 → 截圖 → OCR → 文字進剪貼簿。透過事件「ocr」回報結果。</summary>
@@ -296,6 +335,7 @@ namespace JellyPanel
             audio.OnSpectrum = PostRaw;
             audio.OnChanged = d => PostEvent("audio", d);
             sys.PingHost = store.GetString("net.pingHost", "1.1.1.1");
+            sys.WantFps = store.GetBool("monitor.fps", true);
             sys.Start();
             audio.Start();
             // The system media API needs Windows 10 1809+; older systems simply get no "now playing".
@@ -307,7 +347,11 @@ namespace JellyPanel
         {
             var m = new MediaService();
             m.OnChanged = d => PostEvent("media", d);
-            m.ResolveName = parsingName => shell.Run(() => shell.NameOf(parsingName)).Result;
+            m.ResolveName = parsingName =>
+            {
+                var task = shell.Run(() => shell.NameOf(parsingName));
+                return task.Wait(2000) ? task.Result : null;
+            };
             m.Start();
             media = m;
         }
