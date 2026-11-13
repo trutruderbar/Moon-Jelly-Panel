@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.4.1.0 — 2026-11-14
+
+- Fix dock slide selection being cancelled by Chromium's default touch panning. Let the dock own its gestures with `touch-action: none`.
+- Select the nearest page across button gaps and rail padding. Track the initiating pointer so another finger cannot overwrite or commit the gesture; release outside the page rows cancels selection.
+- Restore the actual page indicator after pointer cancellation or lost capture. Support keyboard/assistive clicks and suppress duplicate compatibility clicks after a pointer selection.
+
+Validation: 31 JavaScript tests and 161 isolated native checks. A real WebView2 test reproduced the failed home-to-draw touch slide before the fix and passed afterward. Both normal-close and restore smoke tests cover Chromium touch dragging, gap/padding taps, repeated alternating taps with a hidden secondary browser, and existing persistence/restore checks. Chromium input is injected through DevTools; physical Windows touch routing still needs device verification.
+
 ## 1.4.0.0 — 2026-11-13
 
 - Add **Settings → Data and maintenance → Backup and restore**. Export portable preferences, shortcut configuration, notes/checklists and the current drawing to a versioned `.jellybackup.json` file. Export first waits for pending edits to be saved.

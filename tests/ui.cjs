@@ -52,6 +52,105 @@ function router() {
 const moduleFor = counters => ({ default: { mount() { counters.mount++; }, show() { counters.show++; }, hide() { counters.hide++; } } });
 const counts = () => ({ mount: 0, show: 0, hide: 0 });
 
+function dockGesture() {
+  const events = {}, previews = [], selections = [], captured = new Set();
+  const buttons = ['home', 'monitor', 'draw'].map((page, i) => ({
+    dataset: { page },
+    getBoundingClientRect: () => ({ top: 70 + i * 60, bottom: 120 + i * 60, height: 50 }),
+    closest() { return this; },
+  }));
+  const rail = {
+    addEventListener(name, fn) { events[name] = fn; },
+    getBoundingClientRect: () => ({ left: 10, right: 90 }),
+    querySelectorAll: () => buttons,
+    contains: b => buttons.includes(b),
+    setPointerCapture: id => captured.add(id),
+    hasPointerCapture: id => captured.has(id),
+    releasePointerCapture(id) { captured.delete(id); events.lostpointercapture({ pointerId: id, timeStamp: time++ }); },
+  };
+  const ctx = vm.createContext({});
+  vm.runInContext(script('ui/js/ui/dock-gesture.js'), ctx);
+  vm.runInContext('bindDockGestures', ctx)(rail, {
+    preview: id => previews.push(id), select: id => selections.push(id), current: () => 'monitor',
+  });
+  let time = 100;
+  const fire = (type, props = {}) => events[type]({ pointerId: 1, isPrimary: true, button: 0, clientX: 50, clientY: 95, timeStamp: time++, ...props });
+  return { fire, previews, selections, captured, buttons };
+}
+
+test('dock selects the release row once and suppresses its compatibility click', () => {
+  const d = dockGesture();
+  d.fire('pointerdown');
+  d.fire('pointermove', { clientY: 215 });
+  d.fire('pointerup', { clientY: 215 });
+  d.fire('click', { detail: 1, target: d.buttons[0] });
+  assert.deepEqual(d.previews, ['home', 'draw']);
+  assert.deepEqual(d.selections, ['draw']);
+  assert.equal(d.captured.size, 0);
+});
+
+test('dock includes horizontal padding and gaps but excludes the logo and utility rows', () => {
+  const d = dockGesture();
+  d.fire('pointerdown', { clientX: 12, clientY: 127 });
+  d.fire('pointerup', { clientX: 12, clientY: 127 });
+  assert.deepEqual(d.selections, ['monitor']);
+  for (const clientY of [40, 270]) {
+    d.fire('pointerdown', { clientY });
+    d.fire('pointerup', { clientY });
+  }
+  assert.equal(d.selections.length, 1);
+});
+
+test('dock ignores a second finger and commits only the original contact', () => {
+  const d = dockGesture();
+  d.fire('pointerdown');
+  d.fire('pointerdown', { pointerId: 2, isPrimary: false, clientY: 215 });
+  d.fire('pointermove', { pointerId: 2, clientY: 215 });
+  d.fire('pointerup', { pointerId: 2, clientY: 215 });
+  d.fire('click', { pointerId: 2, detail: 1, target: d.buttons[2] });
+  assert.equal(d.selections.length, 0);
+  d.fire('pointerup');
+  assert.deepEqual(d.selections, ['home']);
+  d.fire('pointerup', { pointerId: 3, clientY: 215 });
+  d.fire('click', { pointerId: 3, detail: 1, target: d.buttons[2] });
+  assert.deepEqual(d.selections, ['home']);
+});
+
+test('cancelled and lost dock capture restore the actual page and accept the next gesture', () => {
+  for (const reason of ['pointercancel', 'lostpointercapture']) {
+    const d = dockGesture();
+    d.fire('pointerdown');
+    d.fire('pointermove', { clientY: 215 });
+    d.fire(reason);
+    d.fire('pointerup', { clientY: 215 });
+    d.fire('click', { detail: 1, target: d.buttons[2] });
+    assert.deepEqual(d.previews, ['home', 'draw', 'monitor']);
+    assert.deepEqual(d.selections, []);
+    d.fire('pointerdown', { pointerId: 3, clientY: 215 });
+    d.fire('pointerup', { pointerId: 3, clientY: 215 });
+    assert.deepEqual(d.selections, ['draw']);
+  }
+});
+
+test('dock cancels release outside its bounds and ignores secondary mouse buttons', () => {
+  const d = dockGesture();
+  d.fire('pointerdown', { button: 2 });
+  d.fire('pointerup');
+  d.fire('pointerdown');
+  d.fire('pointerup', { clientX: 120 });
+  assert.deepEqual(d.selections, []);
+  assert.deepEqual(d.previews, ['home', 'monitor']);
+});
+
+test('dock accepts keyboard and click fallback without requiring a pointer sequence', () => {
+  const d = dockGesture();
+  d.fire('click', { detail: 1, target: d.buttons[2] });
+  d.fire('pointerdown');
+  d.fire('pointerup');
+  d.fire('click', { detail: 0, pointerId: -1, target: d.buttons[1] });
+  assert.deepEqual(d.selections, ['draw', 'home', 'monitor']);
+});
+
 test('all UI modules parse and their relative imports exist', () => {
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.js') ? [path.join(dir, e.name)] : []);
   for (const file of walk(path.join(root, 'ui/js'))) {

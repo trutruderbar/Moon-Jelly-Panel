@@ -81,6 +81,51 @@ namespace JellyPanel
                 if (typeof(MainForm).GetField("pendingBackup", Instance).GetValue(form) != null) throw new Exception("cancel did not release the prepared backup");
             }
         }
+        static async Task DockTouch(WebView2 web, double x0, double y0, double x1, double y1)
+        {
+            var c = web.CoreWebView2;
+            int steps = x0 == x1 && y0 == y1 ? 1 : 8;
+            for (int i = 0; i <= steps; i++)
+            {
+                var point = new Dictionary<string, object> { { "x", x0 + (x1 - x0) * i / steps }, { "y", y0 + (y1 - y0) * i / steps }, { "id", 1 } };
+                await c.CallDevToolsProtocolMethodAsync("Input.dispatchTouchEvent", Json.Serialize(new Dictionary<string, object> {
+                    { "type", i == 0 ? "touchStart" : "touchMove" }, { "touchPoints", new object[] { point } }
+                }));
+                await Task.Delay(20);
+            }
+            await c.CallDevToolsProtocolMethodAsync("Input.dispatchTouchEvent", "{\"type\":\"touchEnd\",\"touchPoints\":[]}");
+        }
+
+        static async Task DockChecks(WebView2 web)
+        {
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{await(await import('./js/core/router.js')).go('home')})()");
+            await WaitScript(web, "document.querySelector('.dock-item.active')?.dataset.page==='home'", "dock home");
+            var points = Json.Obj(Json.Parse(await web.CoreWebView2.ExecuteScriptAsync(@"(() => {
+                const a=document.querySelector('.dock-item[data-page=home]').getBoundingClientRect();
+                const b=document.querySelector('.dock-item[data-page=draw]').getBoundingClientRect();
+                return {x:a.x+a.width/2,y0:a.y+a.height/2,y1:b.y+b.height/2};
+            })()")));
+            await DockTouch(web, Json.Num(points, "x"), Json.Num(points, "y0"), Json.Num(points, "x"), Json.Num(points, "y1"));
+            await WaitScript(web, "document.querySelector('.page.on[data-page=draw]')!==null && document.querySelector('.dock-item.active')?.dataset.page==='draw'", "touch slide from home to draw");
+            // A real Chromium gesture, rather than dispatchEvent: catches touch-action panning/cancellation.
+            var gap = Json.Obj(Json.Parse(await web.CoreWebView2.ExecuteScriptAsync(@"(() => {
+                const rail=document.querySelector('.dock-rail').getBoundingClientRect();
+                const a=document.querySelector('.dock-item[data-page=monitor]').getBoundingClientRect();
+                const b=document.querySelector('.dock-item[data-page=media]').getBoundingClientRect();
+                return {x:rail.left+3,y:a.bottom+(b.top-a.bottom)*.2};
+            })()")));
+            await DockTouch(web, Json.Num(gap, "x"), Json.Num(gap, "y"), Json.Num(gap, "x"), Json.Num(gap, "y"));
+            await WaitScript(web, "document.querySelector('.dock-item.active')?.dataset.page==='monitor'", "dock gap tap");
+            for (int i = 0; i < 6; i++)
+            {
+                string id = i % 2 == 0 ? "home" : "draw";
+                double y = Json.Num(points, i % 2 == 0 ? "y0" : "y1");
+                await DockTouch(web, Json.Num(points, "x"), y, Json.Num(points, "x"), y);
+                await WaitScript(web, "document.querySelector('.dock-item.active')?.dataset.page==='" + id + "'", "repeated dock touch " + id);
+            }
+            Console.WriteLine("Dock touch passed: Chromium drag, gap/padding hit target, and six alternating taps with a retained secondary WebView2.");
+        }
+
         static async Task BrowserChecks(MainForm form)
         {
             var ensure = typeof(MainForm).GetMethod("EnsureYt", Instance);
@@ -197,6 +242,7 @@ namespace JellyPanel
                     }
                     if (status != "passed") throw new Exception(status.Length == 0 ? "UI exercise did not finish" : status);
                     await BrowserChecks(form);
+                    await DockChecks(web);
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }
@@ -225,7 +271,7 @@ namespace JellyPanel
                     if (worker.IsAlive || artwork.ImageCount != 0 || artwork.TrackCount != 0) throw new Exception("media resources were not released on exit");
                 }
                 if (restoring && (!Program.RestartRequested || Json.Str(saved, "theme") != "milk")) throw new Exception("restore did not preserve settings or request restart");
-                Console.WriteLine("WebView2 " + (restoring ? "restore" : "normal-close") + " smoke passed: real UI, persistence, browser state, diagnostics, backup preview, and cleanup.");
+                Console.WriteLine("WebView2 " + (restoring ? "restore" : "normal-close") + " smoke passed: real UI, dock touch gestures, persistence, browser state, diagnostics, backup preview, and cleanup.");
                 Console.WriteLine("Visual checks: " + Log.Root);
                 return 0;
             }

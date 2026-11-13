@@ -2,7 +2,8 @@
 import { h, loop, fitCanvas, kick, canvasPoint, onTap } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { sfx } from '../core/sound.js';
-import { go } from '../core/router.js';
+import { go, currentPage } from '../core/router.js';
+import { bindDockGestures } from './dock-gesture.js';
 import { live } from '../core/live.js';
 import * as bridge from '../core/bridge.js';
 import { SoftBody, paintJelly } from '../fx/softbody.js';
@@ -33,34 +34,6 @@ export function initDock({ onSettings }) {
   rail.addEventListener('pointerdown', (e) => {
     try { bridge.send('app.log', { msg: 'dock-down x=' + Math.round(e.clientX) + ' y=' + Math.round(e.clientY) + ' type=' + (e.pointerType || '?') }); } catch { }
   }, true);
-  // 滑動選取：按住沿著 dock 滑，果凍即時跟著手指預覽，放開切換到該頁（觸控免精準點擊）
-  let slideId = null;
-  const candidateAt = (e) => {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    return el ? el.closest('.dock-item[data-page]') : null;
-  };
-  rail.addEventListener('pointerdown', (e) => {
-    const b = e.target.closest('.dock-item[data-page]');
-    if (!b) { try { bridge.send('app.log', { msg: 'slide: down miss target=' + (e.target.className || '?') }); } catch { } return; }
-    slideId = b.dataset.page;
-    try { bridge.send('app.log', { msg: 'slide: start ' + slideId }); } catch { }
-    try { rail.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-    moveTo(slideId);
-  });
-  rail.addEventListener('pointermove', (e) => {
-    if (!slideId) return;
-    const b = candidateAt(e);
-    if (b && b.dataset.page !== slideId) { slideId = b.dataset.page; try { bridge.send('app.log', { msg: 'slide: cand ' + slideId }); } catch { } sfx.tick(); moveTo(slideId); }
-  });
-  const commit = () => {
-    if (!slideId) { try { bridge.send('app.log', { msg: 'slide: up with no slideId' }); } catch { } return; }
-    const id = slideId; slideId = null;
-    tapSfx();
-    try { bridge.send('app.log', { msg: 'dock-go ' + id }); } catch { }
-    go(id);
-  };
-  rail.addEventListener('pointerup', commit);
-  rail.addEventListener('pointercancel', (e) => { try { bridge.send('app.log', { msg: 'slide: CANCEL' }); } catch { } slideId = null; });
   for (const [id, ic, label] of PAGES) {
     const b = h('button.dock-item', { dataset: { page: id }, title: label, html: icon(ic) });
     rail.appendChild(b);
@@ -103,6 +76,15 @@ export function initDock({ onSettings }) {
     if (!running) running = loop(tick);
   };
   live.on('page', moveTo);
+  bindDockGestures(rail, {
+    preview: moveTo,
+    current: currentPage,
+    select(id) {
+      tapSfx();
+      try { bridge.send('app.log', { msg: 'dock-go ' + id }); } catch { }
+      go(id);
+    },
+  });
   new ResizeObserver(() => { const a = rail.querySelector('.dock-item.active'); if (a) moveTo(a.dataset.page); }).observe(rail);
 
   initLogo(logo.firstChild);
