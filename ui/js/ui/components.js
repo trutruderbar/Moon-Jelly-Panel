@@ -232,7 +232,7 @@ function overlayCount(d) {
 export function sheet({ title = '', body, wide = false, onClose, head } = {}) {
   const closeBtn = h('button.jbtn.sm', { html: icon('close'), title: '關閉' });
   const content = h('div.sheet-body');
-  if (body) content.append(...[].concat(body));
+  if (body) content.append(...[].concat(body).filter(node => node != null && node !== false));
   const panel = h('div.sheet' + (wide ? '.wide' : ''), h('div.sheet-head', h('h2', title), head || null, closeBtn), content);
   const scrim = h('div.scrim', panel);
   document.getElementById('overlays').appendChild(scrim);

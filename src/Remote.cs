@@ -53,6 +53,7 @@ namespace JellyPanel
                 {
                     { "on", running }, { "port", Port }, { "ip", ip }, { "interfaces", interfaces },
                     { "expiresAt", running ? access.Expires.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss") : null },
+                    { "expired", running && DateTime.UtcNow >= access.Expires },
                     { "url", running ? "http://" + address + ":" + Port + "/#k=" + access.Token : null }
                 };
             }

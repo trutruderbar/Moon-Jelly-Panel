@@ -18,6 +18,8 @@ namespace JellyPanel
     {
         readonly BlockingCollection<Action> queue = new BlockingCollection<Action>();
         volatile bool running;
+        public volatile bool Ready;
+        public volatile string LastError;
         public volatile bool WantMeters, WantSpectrum, WantMicTest;
         public Action<string> OnMeters, OnSpectrum;
         public Action<Dictionary<string, object>> OnChanged;
@@ -81,7 +83,8 @@ namespace JellyPanel
         void Loop()
         {
             try { en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo(); }
-            catch (Exception ex) { Log.Error("audio-init", ex); return; }
+            catch (Exception ex) { LastError = ex.Message; Log.Error("audio-init", ex); return; }
+            Ready = true;
 
             var sw = Stopwatch.StartNew();
             long lastPoll = -10000, lastMeters = 0, lastSigAt = -10000;
@@ -118,6 +121,7 @@ namespace JellyPanel
             }
             ResetCache();
             ClearSessions();
+            Ready = false;
         }
 
         // ------------------------------------------------------------------ devices

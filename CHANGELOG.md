@@ -1,5 +1,16 @@
 # Jelly Panel changes
 
+## 1.4.0.0 — 2026-11-13
+
+- Add **Settings → Data and maintenance → Backup and restore**. Export portable preferences, shortcut configuration, notes/checklists and the current drawing to a versioned `.jellybackup.json` file. Export first waits for pending edits to be saved.
+- Preview the source version, section counts, drawing size and shortcut targets before applying a backup. Restore each section independently; machine-specific window/display settings, cached data and remote pairing credentials stay local. Existing program/file paths may need editing on another PC.
+- Validate the format, settings, shortcut action types, note identities and PNG dimensions before any restore. Limit backup files to 64 MB and drawing rasters to 16 million pixels. Do not execute imported shortcuts during restore.
+- Keep the selected original files under the configuration folder's `restore-history` directory. Journal multi-file restores, roll back failures, and recover interrupted restores before loading settings on startup. Pause old-page writes and restart after success so stale UI buffers cannot overwrite restored data.
+- Add a diagnostic view for WebView2, storage permissions, OCR languages, monitor brightness, audio devices, media control, monitoring, optional sensors, estimated FPS and remote pairing. Provide specific remedies and a copyable summary without notes, shortcut contents or pairing credentials. No device-control or screen-capture action is triggered by a diagnostic check.
+- Filter absent optional content from sheets so conditional sections do not display a literal `null`.
+
+Validation: 25 JavaScript tests, 161 native checks, production compilation, and real WebView2 smoke tests for both normal closing and restore/restart preparation. The smoke tests exercise the diagnostic and restore-preview UI, confirm that preview/cancel do not apply data, and verify that old page buffers cannot overwrite restored notes or drawings. Screenshots were visually checked. Physical touch, multi-monitor DPI, mobile LAN use and actual sleep/resume remain device tests.
+
 ## 1.3.2.0 — 2026-11-13
 
 Follow-up hardening from the review (D01–D06):

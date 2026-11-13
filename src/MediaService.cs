@@ -52,6 +52,7 @@ namespace JellyPanel
         readonly HashSet<GlobalSystemMediaTransportControlsSession> hooked = new HashSet<GlobalSystemMediaTransportControlsSession>();
         readonly ArtworkCache artwork = new ArtworkCache();
         Thread worker;
+        volatile bool initialized;
         readonly CancellationTokenSource stopping = new CancellationTokenSource();
         T AwaitResult<T>(IAsyncOperation<T> op) { return WinRt.Wait(op, stopping.Token); }
         string lastJson;
@@ -131,9 +132,10 @@ namespace JellyPanel
                 mgr.SessionsChanged += ManagerChanged;
                 Hook();
                 poll = new Timer(_ => Schedule(), null, 1000, 1500);
+                initialized = true;
                 Schedule();
             }
-            catch (Exception ex) { if (workerAlive) Log.Error("media-start", ex); }
+            catch (Exception ex) { if (workerAlive) { LastError = ex.Message; Log.Error("media-start", ex); } }
         }
 
         void Update()
@@ -142,7 +144,7 @@ namespace JellyPanel
             if (!Enqueue(() =>
             {
                 try { if (workerAlive) UpdateCore(); }
-                catch (Exception ex) { if (workerAlive) Log.Error("media-update", ex); }
+                catch (Exception ex) { if (workerAlive) { LastError = ex.Message; Log.Error("media-update", ex); } }
                 Interlocked.Exchange(ref updating, 0);
                 if (again) { again = false; Schedule(); }
             })) Interlocked.Exchange(ref updating, 0);
@@ -199,6 +201,8 @@ namespace JellyPanel
         }
 
         volatile bool workerAlive;
+        public bool Ready { get { return workerAlive && initialized; } }
+        public volatile string LastError;
 
         /// <summary>把工作丟到媒體執行緒同步等結果（短查詢用，2 秒逾時）。</summary>
         T WorkerAsk<T>(Func<T> f)
@@ -262,6 +266,7 @@ namespace JellyPanel
         {
             if (mgr == null) return;
             Hook();
+            string sessionError = null;
             var list = new List<object>();
             var cur = mgr.GetCurrentSession();
             string curId = cur != null ? cur.SourceAppUserModelId : null;
@@ -298,8 +303,9 @@ namespace JellyPanel
                         { "repeat", repeat }, { "art", art }
                     });
                 }
-                catch (Exception ex) { Log.Error("media-session", ex); }
+                catch (Exception ex) { sessionError = ex.Message; Log.Error("media-session", ex); }
             }
+            LastError = sessionError;
             var state = new Dictionary<string, object> { { "sessions", list }, { "current", curId } };
             var json = Json.Serialize(state);
             if (json == lastJson) return;

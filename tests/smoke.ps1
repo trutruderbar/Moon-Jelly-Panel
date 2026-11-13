@@ -11,7 +11,7 @@ $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Fo
     (Join-Path $wm 'Windows.Graphics.winmd'), (Join-Path $wm 'Windows.Globalization.winmd'),
     (Join-Path $gac 'System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll'),
     (Join-Path $gac 'System.Runtime.InteropServices.WindowsRuntime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.InteropServices.WindowsRuntime.dll'))
-$compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
+$compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/win32manifest:' + (Join-Path $root 'src\app.manifest')),('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
     @($refs | ForEach-Object { '/r:' + $_ }) +
     @(Get-ChildItem (Join-Path $root 'src\*.cs') | Where-Object Name -ne 'Program.cs' | ForEach-Object FullName) +
     @(Join-Path $PSScriptRoot 'smoke.cs')
@@ -19,9 +19,12 @@ $compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.S
 if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
 Copy-Item (Join-Path $root 'lib\*.dll') $testOut
 Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
+foreach ($mode in @('normal', 'restore')) {
+$dataRoot = Join-Path $testOut $mode
+New-Item -ItemType Directory -Path $dataRoot | Out-Null
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = Join-Path $testOut 'SmokeTests.exe'
-$startInfo.Arguments = '"' + $testOut + '"'
+$startInfo.Arguments = '"' + $dataRoot + '" ' + $mode
 $startInfo.UseShellExecute = $false
 $startInfo.CreateNoWindow = $true
 $startInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
@@ -35,3 +38,4 @@ $output = $stdout.GetAwaiter().GetResult()
 $errors = $stderr.GetAwaiter().GetResult()
 Write-Output $output
 if ($child.ExitCode -ne 0) { Write-Output $errors; throw 'WebView2 smoke test failed' }
+}

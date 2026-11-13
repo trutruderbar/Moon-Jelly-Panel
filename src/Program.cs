@@ -8,6 +8,7 @@ namespace JellyPanel
     static class Program
     {
         public static bool AutoStarted;
+        public static bool RestartRequested;
 
         [STAThread]
         static void Main(string[] args)
@@ -30,8 +31,14 @@ namespace JellyPanel
             AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("domain", e.ExceptionObject as Exception);
             System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) => { Log.Error("task", e.Exception); e.SetObserved(); };
 
-            Application.Run(new MainForm());
-            GC.KeepAlive(mutex);
+            try { Application.Run(new MainForm()); }
+            catch (Exception ex)
+            {
+                Log.Error("startup", ex);
+                MessageBox.Show("Jelly Panel 無法啟動：\n\n" + ex.Message, "Jelly Panel", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            mutex.Dispose();
+            if (RestartRequested) System.Diagnostics.Process.Start(Application.ExecutablePath);
         }
     }
 

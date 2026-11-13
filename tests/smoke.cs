@@ -3,14 +3,16 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Drawing.Imaging;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Web.WebView2.Core;
 
 namespace JellyPanel
 {
     // Compile the real host without Program.cs so all test data, caches and logs are temporary.
-    static class Program { public static bool AutoStarted = false; }
+    static class Program { public static bool AutoStarted = false; public static bool RestartRequested; }
     static class Log
     {
         public static string Root;
@@ -23,6 +25,62 @@ namespace JellyPanel
     {
         static Exception failure;
         static readonly BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        static async Task WaitScript(WebView2 web, string expression, string label)
+        {
+            for (int i = 0; i < 180; i++)
+            {
+                if (await web.CoreWebView2.ExecuteScriptAsync(expression) == "true") return;
+                await Task.Delay(100);
+            }
+            throw new Exception(label + " did not complete");
+        }
+
+        static async Task MaintenanceChecks(MainForm form, WebView2 web, bool restore)
+        {
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{await(await import('./js/pages/settings.js')).openSettings();[...document.querySelectorAll('button')].find(b=>b.textContent==='檢查功能與裝置').click()})()");
+            await WaitScript(web, "document.querySelectorAll('.diagnostic-row').length===10", "diagnostic screen");
+            await Task.Delay(600);
+            using (var image = File.Create(Path.Combine(Log.Root, "diagnostics.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.sheet-head button')].pop().click()");
+            await Task.Delay(220);
+            await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.sheet-head button')].pop().click()");
+            await Task.Delay(220);
+
+            var settings = (Store)typeof(MainForm).GetField("store", Instance).GetValue(form);
+            var source = settings.All(); source["theme"] = "milk";
+            var notes = new List<object> { new Dictionary<string, object> { { "id", "restored-note" }, { "text", "restored note" } } };
+            string drawing;
+            using (var bitmap = new Bitmap(4, 4))
+            using (var graphics = Graphics.FromImage(bitmap))
+            using (var stream = new MemoryStream())
+            {
+                graphics.Clear(Color.CornflowerBlue); bitmap.Save(stream, ImageFormat.Png);
+                drawing = Convert.ToBase64String(stream.ToArray());
+            }
+            var file = Path.Combine(Log.Root, "smoke.jellybackup.json");
+            DataFiles.WriteText(file, BackupPackage.Create(source, notes, drawing));
+            var package = BackupPackage.Read(file);
+            var token = Guid.NewGuid().ToString("N");
+            typeof(MainForm).GetField("pendingBackup", Instance).SetValue(form, package);
+            typeof(MainForm).GetField("backupToken", Instance).SetValue(form, token);
+            var preview = package.Preview(); preview["token"] = token; preview["name"] = Path.GetFileName(file);
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{(await import('./js/ui/backup.js')).previewRestore(" + Json.Serialize(preview) + ")})()");
+            await WaitScript(web, "document.querySelectorAll('.restore-choice input').length===4", "restore preview");
+            if (settings.GetString("theme", "jelly") == "milk") throw new Exception("preview applied settings without confirmation");
+            if (await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('.sheet')].pop().textContent.includes('null')") == "true") throw new Exception("optional preview content rendered a null label");
+            await Task.Delay(600);
+            using (var image = File.Create(Path.Combine(Log.Root, "restore-preview.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            if (restore)
+            {
+                await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('button')].find(b=>b.textContent==='還原並重新開啟').click()");
+            }
+            else
+            {
+                await web.CoreWebView2.ExecuteScriptAsync("[...document.querySelectorAll('button')].find(b=>b.textContent==='取消').click()");
+                await Task.Delay(250);
+                if (typeof(MainForm).GetField("pendingBackup", Instance).GetValue(form) != null) throw new Exception("cancel did not release the prepared backup");
+            }
+        }
         static async Task BrowserChecks(MainForm form)
         {
             var ensure = typeof(MainForm).GetMethod("EnsureYt", Instance);
@@ -97,6 +155,7 @@ namespace JellyPanel
         static int Main(string[] args)
         {
             Log.Root = args[0];
+            bool restoring = args.Length > 1 && args[1] == "restore";
             var config = Path.Combine(Log.Root, "config");
             Directory.CreateDirectory(config);
             typeof(DataFiles).GetField("configDir", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, config);
@@ -138,7 +197,8 @@ namespace JellyPanel
                     }
                     if (status != "passed") throw new Exception(status.Length == 0 ? "UI exercise did not finish" : status);
                     await BrowserChecks(form);
-                    form.Close(); // Exercise the real native -> UI flush -> native acknowledgement handshake.
+                    await MaintenanceChecks(form, web, restoring);
+                    if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }
                 catch (Exception ex) { failure = ex; form.Dispose(); }
             };
@@ -149,11 +209,12 @@ namespace JellyPanel
             {
                 var saved = Json.Obj(Json.Parse(File.ReadAllText(Path.Combine(config, "settings.json"))));
                 if (Json.Str(saved, "smoke.final") != "saved at close") throw new Exception("last settings edit was not saved");
-                if (Json.Str(Json.Obj(NotesStore.List()[0]), "text") != "smoke final note") throw new Exception("last note edit was not saved");
+                if (Json.Str(Json.Obj(NotesStore.List()[0]), "text") != (restoring ? "restored note" : "smoke final note")) throw new Exception("note contents did not survive closing");
                 using (var image = new Bitmap(Path.Combine(config, "doodle.png")))
                 {
                     var pixel = image.GetPixel(image.Width / 2, image.Height / 2);
                     if (pixel.R == 255 && pixel.G == 255 && pixel.B == 255) throw new Exception("drawing was not saved");
+                    if (restoring && (image.Width != 4 || pixel.ToArgb() != Color.CornflowerBlue.ToArgb())) throw new Exception("old UI overwrote the restored drawing");
                 }
                 if (File.Exists(Path.Combine(Log.DataDir, "game-recovery.json"))) throw new Exception("smoke test unexpectedly enabled game mode");
                 var media = (MediaService)typeof(MainForm).GetField("media", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(form);
@@ -163,7 +224,9 @@ namespace JellyPanel
                     var artwork = (ArtworkCache)typeof(MediaService).GetField("artwork", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(media);
                     if (worker.IsAlive || artwork.ImageCount != 0 || artwork.TrackCount != 0) throw new Exception("media resources were not released on exit");
                 }
-                Console.WriteLine("WebView2 smoke passed: canvas preservation, close-time saves, browser retention/URL restoration, and media cleanup.");
+                if (restoring && (!Program.RestartRequested || Json.Str(saved, "theme") != "milk")) throw new Exception("restore did not preserve settings or request restart");
+                Console.WriteLine("WebView2 " + (restoring ? "restore" : "normal-close") + " smoke passed: real UI, persistence, browser state, diagnostics, backup preview, and cleanup.");
+                Console.WriteLine("Visual checks: " + Log.Root);
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

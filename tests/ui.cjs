@@ -15,7 +15,7 @@ function dom() {
     const classes = new Set(selector.split('.').slice(1));
     const animations = [];
     const el = {
-      selector, children: [], events: {}, textContent: '',
+      selector, children: [], events: {}, textContent: '', style: {},
       classList: { add: c => classes.add(c), remove: c => classes.delete(c), toggle(c, on) { if (on) classes.add(c); else classes.delete(c); }, contains: c => classes.has(c) },
       appendChild(c) { this.children.push(c); },
       replaceChildren(...children) { this.children = children; },
@@ -34,6 +34,7 @@ function dom() {
     for (const arg of args) {
       if (typeof arg === 'string') el.textContent += arg;
       else if (arg?.selector) el.children.push(arg);
+      else if (arg && typeof arg === 'object' && !Array.isArray(arg)) Object.assign(el, arg);
     }
     elements.push(el);
     return el;
@@ -443,4 +444,83 @@ test('remote volume sends the latest slider value without overlapping request ba
   assert.equal(t.requests[1].options.body.get('arg'), '.3');
   finish();
   await settle();
+});
+
+function maintenanceContext(module) {
+  const d = dom(), calls = [], dialogs = [], messages = [];
+  const ctx = vm.createContext({
+    h: d.h, console, document: { documentElement: { inert: false } },
+    flushAll: async () => {}, toast: message => messages.push(message),
+    bridge: { call: async (cmd, args) => { calls.push({ cmd, args }); return null; }, send: (cmd, args) => calls.push({ cmd, args }) },
+    sheet: options => {
+      const dialog = { el: d.h('div.sheet'), options, close() { options.onClose?.(); } };
+      dialogs.push(dialog); return dialog;
+    },
+  });
+  vm.runInContext(script(module), ctx);
+  return { ...d, ctx, calls, dialogs, messages };
+}
+const restorePreview = () => ({ token: 'reviewed-file', name: 'backup.json', settingsCount: 3, notesCount: 2, drawing: true, width: 4, height: 4, buttons: [{ label: 'Copy', type: 'keys' }] });
+
+test('backup export flushes current edits before opening its native save dialog', async () => {
+  const t = maintenanceContext('ui/js/ui/backup.js');
+  let finish;
+  t.ctx.flushAll = () => new Promise(resolve => { finish = resolve; });
+  vm.runInContext('backupControls()', t.ctx);
+  const button = t.elements.find(e => e.textContent === '匯出備份');
+  const exporting = button.events.click();
+  assert.equal(t.calls.length, 0);
+  assert.equal(button.disabled, true);
+  finish(); await exporting;
+  assert.equal(t.calls[0].cmd, 'backup.export');
+  assert.equal(button.disabled, false);
+});
+
+test('backup preview does not apply data, and only selected sections are restored', async () => {
+  const t = maintenanceContext('ui/js/ui/backup.js');
+  t.ctx.data = restorePreview();
+  vm.runInContext('previewRestore(data)', t.ctx);
+  assert.equal(t.calls.length, 0);
+  const boxes = t.elements.filter(e => e.type === 'checkbox');
+  boxes.forEach((b, i) => { b.checked = i === 2; b.events.change(); });
+  const apply = t.elements.find(e => e.textContent === '還原並重新開啟');
+  await apply.events.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.calls[0])), { cmd: 'backup.apply', args: { token: 'reviewed-file', settings: false, deck: false, notes: true, drawing: false } });
+  assert.equal(t.ctx.document.documentElement.inert, true);
+});
+
+test('failed restore re-enables the preview for retry, and cancel releases the reviewed file', async () => {
+  const t = maintenanceContext('ui/js/ui/backup.js');
+  t.ctx.data = restorePreview();
+  t.ctx.bridge.call = async () => { throw new Error('rolled back'); };
+  vm.runInContext('previewRestore(data)', t.ctx);
+  const apply = t.elements.find(e => e.textContent === '還原並重新開啟');
+  await apply.events.click();
+  assert.equal(t.ctx.document.documentElement.inert, false);
+  assert.equal(apply.disabled, false);
+  assert.match(t.messages[0], /rolled back/);
+  t.dialogs[0].close();
+  assert.equal(t.calls[0].cmd, 'backup.cancel');
+  assert.equal(t.calls[0].args.token, 'reviewed-file');
+});
+
+test('diagnostic copy uses only the explicit report fields', () => {
+  const t = maintenanceContext('ui/js/ui/diagnostics.js');
+  t.ctx.report = { version: '1.4', windows: 'Windows', checkedAt: 'now', token: 'secret', notes: 'private note', rows: [{ status: 'warn', label: 'OCR', detail: 'no languages', fix: 'install a language' }] };
+  const text = vm.runInContext('diagnosticText(report)', t.ctx);
+  assert.match(text, /需留意.*OCR/);
+  assert.match(text, /install a language/);
+  assert.doesNotMatch(text, /secret|private note/);
+});
+
+test('a dismissed diagnostic view ignores late results', async () => {
+  const t = maintenanceContext('ui/js/ui/diagnostics.js');
+  let finish;
+  t.ctx.bridge.call = () => new Promise(resolve => { finish = resolve; });
+  vm.runInContext('openDiagnostics()', t.ctx);
+  t.dialogs[0].close();
+  finish({ version: '1.4', windows: 'Windows', checkedAt: new Date().toISOString(), rows: [{ status: 'ok', label: 'late', detail: 'late' }] });
+  await settle();
+  assert.equal(t.elements.filter(e => e.selector === 'div.diagnostic-row').length, 0);
+  assert.equal(t.elements.find(e => e.textContent === '複製結果').disabled, true);
 });

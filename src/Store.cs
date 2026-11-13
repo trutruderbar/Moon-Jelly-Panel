@@ -13,11 +13,13 @@ namespace JellyPanel
         readonly object gate = new object();
         Dictionary<string, object> data = new Dictionary<string, object>();
         readonly Timer saveTimer;
+        bool paused;
 
         public Store()
         {
             var dir = DataFiles.ConfigDir;
             Directory.CreateDirectory(dir);
+            BackupRestore.RecoverPending(dir);
             path = Path.Combine(dir, "settings.json");
             try
             {
@@ -64,11 +66,15 @@ namespace JellyPanel
         {
             lock (gate)
             {
+                if (paused) return;
                 if (value == null) data.Remove(key);
                 else data[key] = value;
+                saveTimer.Change(600, Timeout.Infinite);
             }
-            saveTimer.Change(600, Timeout.Infinite);
         }
+
+        public void PauseWrites() { lock (gate) { paused = true; saveTimer.Change(Timeout.Infinite, Timeout.Infinite); } }
+        public void ResumeWrites() { lock (gate) paused = false; }
 
         public Dictionary<string, object> All()
         {
@@ -89,6 +95,7 @@ namespace JellyPanel
             {
                 lock (gate)
                 {
+                    if (paused) { if (reportFailure) throw new InvalidOperationException("正在還原資料"); return; }
                     var json = Json.Serialize(data);
                     DataFiles.WriteText(path, json);
                 }

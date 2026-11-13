@@ -63,6 +63,7 @@ namespace JellyPanel
         Timer ticker;
         IntPtr hwnd;
         public Action<int> OnFps;
+        public volatile string LastError;
 
         public IntPtr Hwnd { get { return hwnd; } }
 
@@ -76,6 +77,7 @@ namespace JellyPanel
         {
             if (hwnd == window) return;
             Stop();
+            LastError = null;
             try
             {
                 // 建立 D3D11 裝置（失敗就丟例外，FPS 顯示 –）
@@ -119,6 +121,7 @@ namespace JellyPanel
             }
             catch (Exception ex)
             {
+                LastError = ex.Message;
                 Log.Error("fps-start", ex);
                 Stop();
                 try { if (OnFps != null) OnFps(-1); } catch { }

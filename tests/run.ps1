@@ -16,12 +16,13 @@ try {
     $clip = $clip.Replace('using System.Windows.Forms;', 'using Clipboard = TestPlatform.Clipboard;')
     [IO.File]::WriteAllText((Join-Path $testOut 'ClipboardHistory.cs'), $clip)
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    & $csc /nologo /noconfig /codepage:65001 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
+    & $csc /nologo /noconfig /codepage:65001 /nowarn:0649 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
         ('/out:' + (Join-Path $testOut 'NativeTests.exe')) `
         (Join-Path $testOut 'GameMode.cs') (Join-Path $testOut 'ClipboardHistory.cs') `
         (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $root 'src\RemoteAccess.cs') `
         (Join-Path $root 'src\DataFiles.cs') (Join-Path $root 'src\Store.cs') (Join-Path $root 'src\Notes.cs') (Join-Path $root 'src\Doodle.cs') `
-        (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $PSScriptRoot 'native.cs')
+        (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $root 'src\Backup.cs') (Join-Path $root 'src\Diagnostics.cs') `
+        (Join-Path $PSScriptRoot 'native.cs') (Join-Path $PSScriptRoot 'backup.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling native regressions failed' }
     & (Join-Path $testOut 'NativeTests.exe') $testOut
     if ($LASTEXITCODE -ne 0) { throw 'Native regressions failed' }

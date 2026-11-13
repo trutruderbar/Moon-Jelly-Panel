@@ -58,6 +58,7 @@ namespace JellyPanel
 
         Task<object> Dispatch(string cmd, Dictionary<string, object> a)
         {
+            if ((restoreBusy || restoredData) && cmd != "app.log") throw new InvalidOperationException("正在還原資料，請稍候");
             switch (cmd)
             {
                 // ---------------------------------------------------------- app
@@ -69,6 +70,21 @@ namespace JellyPanel
                         { "autostarted", Program.AutoStarted }, { "version", typeof(Program).Assembly.GetName().Version.ToString(3) }
                     });
                 case "app.quit": BeginInvoke(new Action(Close)); return Done;
+                case "backup.export": return ExportBackup();
+                case "backup.preview": return PreviewBackup();
+                case "backup.apply": return ApplyBackup(a);
+                case "backup.cancel":
+                    if (Json.Str(a, "token") == backupToken) { pendingBackup = null; backupToken = null; }
+                    return Done;
+                case "backup.openRecovery":
+                    var history = Path.Combine(DataFiles.ConfigDir, "restore-history");
+                    Directory.CreateDirectory(history);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(history) { UseShellExecute = true });
+                    return Done;
+                case "diag.state": return DiagnosticsState();
+                case "diag.openLogs":
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Log.DataDir) { UseShellExecute = true });
+                    return Done;
                 case "app.flushDone":
                     if (flushCompletion != null && (int)Json.Num(a, "id") == flushRequest)
                     {

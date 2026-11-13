@@ -7,6 +7,8 @@ import { popIn, squish } from '../core/spring.js';
 import * as bridge from '../core/bridge.js';
 import { sheet, segmented, toggle, slider, toast } from '../ui/components.js';
 import { ACCENTS } from '../main.js';
+import { backupControls } from '../ui/backup.js';
+import { openDiagnostics } from '../ui/diagnostics.js';
 
 const THEMES = [
   { id: 'jelly', name: '果凍', bg: ['#fff4f8', '#ffe6ef'], dots: ['#ff6ea2', '#ff9d6c', '#cdb8ff'] },
@@ -226,6 +228,9 @@ export async function openSettings() {
     row('globe', '保留瀏覽器分頁', keepBrowser, '離開分頁時保留網頁與未送出內容；關閉此選項後，閒置一分鐘會釋放分頁並記住網址'),
     h('div.section-title', '手機遙控'),
     row('switchTo', '遙控開關', remoteCtl, '選擇電腦的區網介面，複製連結到自己的手機；配對 12 小時後到期，重新配對可立即撤銷舊連結'),
+    h('div.section-title', '資料與維護'),
+    row('save', '備份與還原', backupControls(), '包含設定、快捷鍵、便條及畫作；備份可能含個人文字或 Webhook 資料，請妥善保存。還原成功後會重新開啟程式。'),
+    row('pulse', '系統診斷', h('button.gummy.sm.ghost', { onclick: openDiagnostics }, '檢查功能與裝置'), '查看 OCR 語言、音訊、亮度、感測器與服務狀態，並複製結果。'),
     h('div.section-title', '寵物'),
     row('paw', '名字', petName),
     h('div.about', h('span', 'Jelly Panel'), version),

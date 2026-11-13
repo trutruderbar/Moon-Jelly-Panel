@@ -20,6 +20,9 @@ namespace JellyPanel
         bool panelReady, closing, closeReady;
         int flushRequest;
         TaskCompletionSource<bool> flushCompletion;
+        bool restoreBusy, restoredData;
+        BackupPackage pendingBackup;
+        string backupToken, recoveryFolder;
         readonly WebView2 web;
         WebView2 yt;
         CoreWebView2Environment env;
@@ -153,11 +156,13 @@ namespace JellyPanel
             if (closeReady) { base.OnFormClosing(e); return; }
             e.Cancel = true;
             base.OnFormClosing(e);
+            e.Cancel = true;
+            if (restoreBusy) return;
             if (closing) return;
             closing = true;
             try
             {
-                if (panelReady && web.CoreWebView2 != null)
+                if (!restoredData && panelReady && web.CoreWebView2 != null)
                 {
                     flushCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     PostEvent("app.flush", new Dictionary<string, object> { { "id", ++flushRequest } });
@@ -165,11 +170,14 @@ namespace JellyPanel
                         throw new TimeoutException("等待畫面儲存逾時，請稍後再試");
                     await flushCompletion.Task;
                 }
-                await saves.Drain();
-                RememberBrowserUrl();
-                await Task.Run(() => sys.FlushUsage());
-                SaveBounds();
-                store.Flush();
+                if (!restoredData) await saves.Drain();
+                if (!restoredData) RememberBrowserUrl();
+                if (restoredData)
+                {
+                    try { await Task.Run(() => sys.FlushUsage()); } catch (Exception ex) { Log.Error("restore-exit-usage", ex); }
+                }
+                else await Task.Run(() => sys.FlushUsage());
+                if (!restoredData) { SaveBounds(); store.Flush(); }
             }
             catch (Exception ex)
             {

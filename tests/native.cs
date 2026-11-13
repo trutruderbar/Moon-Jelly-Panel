@@ -75,7 +75,7 @@ namespace JellyPanel
         public static void Power(string action, IntPtr hwnd) { SleepCalls++; }
     }
 
-    static class NativeTests
+    static partial class NativeTests
     {
         static int checks;
         static readonly BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
@@ -439,6 +439,7 @@ namespace JellyPanel
                 Log.DataDir = args[0];
                 GameSettings(); SleepSettings(); ClipboardSettings(); RemoteSettings();
                 PersistenceSettings(); UsageSettings(); RemotePairing(); ArtworkSettings(); RemoteHttp();
+                BackupSettings(); RestoreFailures(); DiagnosticSettings();
                 Console.WriteLine("Native regressions passed: " + checks + " checks (Windows operations isolated)");
                 return 0;
             }

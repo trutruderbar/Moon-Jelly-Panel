@@ -67,6 +67,10 @@ namespace JellyPanel
             usage.Flush();
         }
         public void FlushUsage() { usage.Flush(); }
+        public bool Running { get { return running && worker != null && worker.IsAlive; } }
+        public string SensorProvider { get { return hwNamespace == null ? null : hwNamespace.IndexOf("Libre", StringComparison.OrdinalIgnoreCase) >= 0 ? "已連接 LibreHardwareMonitor 感測器來源" : "已連接 OpenHardwareMonitor 感測器來源"; } }
+        public bool FpsCapturing { get { return fps.Hwnd != IntPtr.Zero; } }
+        public string FpsError { get { return fps.LastError; } }
 
         // ------------------------------------------------------------------ foreground usage (A7)
 
