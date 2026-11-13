@@ -14,3 +14,6 @@ Desktop.ini
 
 # ---- 實機測試截圖（暫存）----
 shots/
+
+# Personal extension settings supplied for local import only.
+/ambient-light-for-youtube-settings.json

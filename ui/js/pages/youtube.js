@@ -96,8 +96,10 @@ export default {
         quick,
         h('span.sp'),
         h('div.yt-title.ellipsis'),
+        mk('ambient', 'sparkle', '環境光設定', () => nav('ambient')),
         mk('kb', 'keyboard', '觸控鍵盤', () => bridge.send('sys.touchkb'))),
       frame);
+    btns.ambient.disabled = true;
 
     function renderBookmarks() {
       const bms = bookmarks();
@@ -155,6 +157,8 @@ export default {
       el.querySelector('.yt-title').textContent = (s.title || '').replace(/ - YouTube$/, '');
       frame.classList.toggle('loaded', true);
       btns.reload.classList.toggle('spinning', !!s.loading);
+      btns.ambient.disabled = s.ambient?.state !== 'ready';
+      btns.ambient.title = s.ambient?.state === 'ready' ? `環境光設定 · ${s.ambient.version} · 已套用 ${s.ambient.settings} 項設定` : s.ambient?.error || '尚未安裝 Ambient light';
     });
   },
   show() {

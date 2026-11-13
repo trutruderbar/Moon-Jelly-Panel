@@ -53,6 +53,11 @@ namespace JellyPanel
                 error:document.querySelector('.yt-playability-error-supported-renderers')?.textContent?.slice(0,160)
             }))()"));
             if (await c.ExecuteScriptAsync("!!document.querySelector('.ytp-caption-window-container')?.textContent?.trim()") != "true") throw new Exception("online YouTube captions were not rendered before the deadline");
+            if (Directory.Exists(Path.Combine(Log.DataDir, "Extensions", AmbientSettings.ExtensionId)))
+            {
+                await WaitScript(browser, "!!document.querySelector('.ambientlight') && document.documentElement.hasAttribute('data-ambientlight-enabled')", "Ambient light initialized on the real YouTube player");
+                Console.WriteLine("Online Ambient light probe: " + await c.ExecuteScriptAsync("JSON.stringify({enabled:document.documentElement.hasAttribute('data-ambientlight-enabled'),canvases:[...document.querySelectorAll('.ambientlight canvas')].map(c=>({width:c.width,height:c.height})),settingsButton:!!document.querySelector('.ytp-ambientlight-settings-button')})"));
+            }
             using (var image = File.Create(Path.Combine(Log.Root, "youtube-online-captions.png"))) await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
             await c.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>v.pause())");
             c.WebResourceResponseReceived -= captionResponse;

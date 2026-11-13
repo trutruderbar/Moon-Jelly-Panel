@@ -442,6 +442,7 @@ namespace JellyPanel
                 PersistenceSettings(); UsageSettings(); RemotePairing(); ArtworkSettings(); RemoteHttp();
                 BackupSettings(); RestoreFailures(); DiagnosticSettings();
                 FpsSettings();
+                AmbientSettingsChecks();
                 Console.WriteLine("Native regressions passed: " + checks + " checks (Windows operations isolated)");
                 return 0;
             }

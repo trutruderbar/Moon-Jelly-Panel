@@ -179,6 +179,10 @@ namespace JellyPanel
                             case "forward": if (c.CanGoForward) c.GoForward(); break;
                             case "reload": c.Reload(); break;
                             case "home": c.Navigate(YtHome); break;
+                            case "ambient":
+                                if (Json.Str(ambientState, "state") != "ready") throw new InvalidOperationException("Ambient 擴充功能尚未就緒");
+                                c.Navigate("chrome-extension://" + AmbientSettings.ExtensionId + "/options.html");
+                                break;
                             case "url":
                                 var url = Json.Str(a, "url", "");
                                 if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) c.Navigate(BrowserPolicy.DesktopUrl(url));

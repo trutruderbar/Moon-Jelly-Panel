@@ -177,6 +177,14 @@ namespace JellyPanel
             if (!firstInit.IsCompleted && secondInit.IsCompleted) throw new Exception("concurrent browser initialization returned before readiness");
             await Task.WhenAll(firstInit, secondInit);
             var browser = (WebView2)ytField.GetValue(form);
+            if (Directory.Exists(Path.Combine(Log.DataDir, "Extensions", AmbientSettings.ExtensionId)))
+            {
+                var ambient = Json.Obj(typeof(MainForm).GetField("ambientState", Instance).GetValue(form));
+                if (Json.Str(ambient, "state") != "ready") throw new Exception("Ambient installation/import failed: " + Json.Str(ambient, "error"));
+                var expected = AmbientSettings.Read(Path.Combine(Log.DataDir, "Extensions", AmbientSettings.ExtensionId, "brave-settings.json"));
+                if (Json.Num(ambient, "settings") != expected.Expected.Count) throw new Exception("Ambient did not verify every supplied setting");
+                Console.WriteLine("Ambient enabled; all " + expected.Expected.Count + " Brave settings imported and verified.");
+            }
             browser.CoreWebView2.NavigateToString("<!doctype html><input id='draft' value='retained form'>");
             bool ready = false;
             for (int i = 0; i < 100; i++)
@@ -190,6 +198,7 @@ namespace JellyPanel
             if (!ReferenceEquals(browser, ytField.GetValue(form))) throw new Exception("retained browser page was destroyed");
             if (Json.Parse(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('draft').value")) as string != "retained form") throw new Exception("retained form state changed");
             await BrowserLayoutChecks(form, browser);
+            await AmbientBeforeRelease(form, browser);
             const string address = "https://127.0.0.1:1/"; // Offline sentinel; no external website is opened.
             browser.CoreWebView2.Navigate(address);
             for (int i = 0; i < 100 && browser.CoreWebView2.Source != address; i++) await Task.Delay(50);
@@ -206,6 +215,7 @@ namespace JellyPanel
                 browser = (WebView2)ytField.GetValue(form);
                 for (int i = 0; i < 100 && browser.CoreWebView2.Source != address; i++) await Task.Delay(50);
                 if (browser.CoreWebView2.Source != address) throw new Exception("rebuilt browser did not restore its last URL");
+                await AmbientAfterRelease(form, browser);
             }
             finally { mediaField.SetValue(form, actualMedia); }
         }

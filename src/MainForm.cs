@@ -299,6 +299,7 @@ namespace JellyPanel
             var udf = Path.Combine(Log.DataDir, "WebView2");
             // A small disk cache keeps Chromium from reading and writing hundreds of MB on every start.
             var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0 --disk-cache-size=52428800");
+            opts.AreBrowserExtensionsEnabled = true;
             try { opts.EnableTrackingPrevention = false; } catch { }
             env = await CoreWebView2Environment.CreateAsync(null, udf, opts);
             await web.EnsureCoreWebView2Async(env);

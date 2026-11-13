@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.5.0.0 — 2026-11-14
+
+- Support an optional local Ambient light for YouTube extension in the embedded browser. Enable WebView2's extension API, validate the extension identity, and load a stable per-user copy of the version already installed in Brave. Keep Brave and the source export unchanged.
+- Add `install-ambient.ps1 -SettingsFile <export.json>` to prepare the package and preferences. Exclude store metadata reserved by WebView2, keep installed package contents immutable, stage new packages before moving them into place, and preserve the MIT license.
+- Import through the extension's own settings page, then verify every exported value against `chrome.storage.local`, including its `blur` to `blur2` mapping. Roll back imports that warn, fail or change values. Remember the source hash inside the extension so later local adjustments survive reopening the browser.
+- Add an Ambient settings button to the browser toolbar. Keep the package and personal preferences outside Git and the portable distribution; the regular panel backup does not include extension data.
+
+Validation: 37 JavaScript tests, 202 native checks, and both WebView2 smoke modes with Ambient installed. All 50 supplied Brave preferences matched after import. Integration checks cover warned-import rollback and preference preservation across browser recreation. An optional online YouTube probe confirmed the Ambient element, enabled state, rendering canvases and player settings button; its ambient glow and captions were visually checked in the captured frame.
+
 ## 1.4.5.0 — 2026-11-14
 
 - Keep display-related ETW events enabled in PresentMon. The `--no_track_display` optimization prevented this machine's Minecraft `javaw.exe` / `Other` runtime path from emitting any frame records. GPU-duration and input tracking remain disabled; FPS still uses `msBetweenPresents`, independent of display cadence.

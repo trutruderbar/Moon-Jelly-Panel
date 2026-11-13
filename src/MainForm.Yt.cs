@@ -97,6 +97,7 @@ namespace JellyPanel
                 else if (m == "touch") PostEvent("activity", null);
             };
             await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-page.js")));
+            await LoadAmbientExtension(c);
             if (yt != view || view.IsDisposed) return;
             var lastUrl = store.GetString("browser.lastUrl", YtHome);
             Uri last;
@@ -124,7 +125,7 @@ namespace JellyPanel
             PostEvent("yt", new Dictionary<string, object>
             {
                 { "canBack", c.CanGoBack }, { "canForward", c.CanGoForward }, { "url", c.Source },
-                { "title", c.DocumentTitle }, { "loading", ytLoading }, { "full", ytFull }
+                { "title", c.DocumentTitle }, { "loading", ytLoading }, { "full", ytFull }, { "ambient", ambientState }
             });
         }
 
