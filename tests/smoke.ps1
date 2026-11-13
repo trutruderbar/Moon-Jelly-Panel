@@ -1,4 +1,4 @@
-param([switch]$Ambient)
+param([switch]$Ambient, [switch]$BundledAmbient)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 & (Join-Path $root 'fetch-presentmon.ps1')
@@ -16,13 +16,16 @@ $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Fo
 $compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/win32manifest:' + (Join-Path $root 'src\app.manifest')),('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
     @($refs | ForEach-Object { '/r:' + $_ }) +
     @(Get-ChildItem (Join-Path $root 'src\*.cs') | Where-Object Name -ne 'Program.cs' | ForEach-Object FullName) +
-    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'))
+    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'), (Join-Path $PSScriptRoot 'video-smoke.cs'))
 & (Join-Path $fw 'csc.exe') @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
 Copy-Item (Join-Path $root 'lib\*.dll') $testOut
 New-Item -ItemType Directory (Join-Path $testOut 'presentmon') | Out-Null
 Copy-Item (Join-Path $root 'lib\presentmon\PresentMon.exe') (Join-Path $testOut 'presentmon\PresentMon.exe')
 Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
+if ($BundledAmbient) {
+    & (Join-Path $root 'install-ambient.ps1') -SettingsFile (Join-Path $root 'ambient-light-for-youtube-settings.json') -DestinationRoot (Join-Path $testOut 'extensions\paponcgjfojgemddooebbgniglhkajkj')
+}
 foreach ($mode in @('normal', 'restore')) {
 $dataRoot = Join-Path $testOut $mode
 New-Item -ItemType Directory -Path $dataRoot | Out-Null

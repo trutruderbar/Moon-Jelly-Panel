@@ -10,6 +10,7 @@ try {
     $testOut = Join-Path $env:TEMP ('JellyPanel-tests-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $testOut | Out-Null
     Copy-Item (Join-Path $PSScriptRoot 'fixtures\presentmon-minecraft-other.csv') $testOut
+    Copy-Item (Join-Path $PSScriptRoot 'fixtures\ambient-manifest.json') $testOut
     $game = [IO.File]::ReadAllText((Join-Path $root 'src\GameMode.cs'))
     $game = $game.Replace('using Microsoft.Win32;', 'using Registry = TestPlatform.Registry; using RegistryValueKind = TestPlatform.RegistryValueKind;')
     [IO.File]::WriteAllText((Join-Path $testOut 'GameMode.cs'), $game)
@@ -27,8 +28,8 @@ try {
         (Join-Path $root 'src\DataFiles.cs') (Join-Path $root 'src\Store.cs') (Join-Path $root 'src\Notes.cs') (Join-Path $root 'src\Doodle.cs') `
         (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $root 'src\Backup.cs') (Join-Path $root 'src\Diagnostics.cs') `
         (Join-Path $root 'src\FpsMonitor.cs') (Join-Path $root 'src\PresentFrameReader.cs') (Join-Path $root 'src\BrowserPolicy.cs') `
-        (Join-Path $root 'src\AmbientSettings.cs') `
-        (Join-Path $PSScriptRoot 'native.cs') (Join-Path $PSScriptRoot 'backup.cs') (Join-Path $PSScriptRoot 'fps.cs') (Join-Path $PSScriptRoot 'ambient.cs')
+        (Join-Path $root 'src\AmbientSettings.cs') (Join-Path $root 'src\InputFocusState.cs') `
+        (Join-Path $PSScriptRoot 'native.cs') (Join-Path $PSScriptRoot 'backup.cs') (Join-Path $PSScriptRoot 'fps.cs') (Join-Path $PSScriptRoot 'ambient.cs') (Join-Path $PSScriptRoot 'input.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Compiling native regressions failed' }
     & (Join-Path $testOut 'NativeTests.exe') $testOut
     if ($LASTEXITCODE -ne 0) { throw 'Native regressions failed' }

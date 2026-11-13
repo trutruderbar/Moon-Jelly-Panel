@@ -36,6 +36,8 @@ namespace JellyPanel
         readonly Timer fgTimer = new Timer { Interval = 400 };
 
         bool noActivate, inputMode;
+        readonly InputFocusState inputFocus = new InputFocusState();
+        object browserTextOwner;
         string mode, screenName, touchScreen;
         Rectangle winBounds;
         bool winMax;

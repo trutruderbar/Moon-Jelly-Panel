@@ -45,6 +45,22 @@ namespace JellyPanel
             }
             Check(Path.GetFileName(AmbientSettings.FindPackage(root)) == "2.10.0", "Ambient package selection must compare numeric versions");
             Throws<InvalidDataException>(() => AmbientSettings.VerifyPackage(Path.Combine(root, "2.10.0")), "an unrelated extension must be rejected before installation");
+            var bundle = Path.Combine(root, "bundle"); var bundledPackage = Path.Combine(bundle, "2.38.17");
+            Directory.CreateDirectory(Path.Combine(bundledPackage, "scripts"));
+            File.Copy(Path.Combine(Log.DataDir, "ambient-manifest.json"), Path.Combine(bundledPackage, "manifest.json"));
+            File.WriteAllText(Path.Combine(bundledPackage, "scripts", "fixture.js"), "bundled code");
+            File.WriteAllText(Path.Combine(bundledPackage, "Cookies"), "must not copy");
+            File.WriteAllText(Path.Combine(bundle, "brave-settings.json"), "{\"enabled\":true,\"blur\":38}");
+            File.WriteAllText(Path.Combine(bundle, "LICENSE.txt"), "license fixture");
+            var seeded = Path.Combine(root, "new-user");
+            Check(AmbientSettings.SeedBundled(bundle, seeded), "a portable Ambient bundle must seed a fresh user without Brave");
+            Check(File.Exists(Path.Combine(seeded, "2.38.17", "scripts", "fixture.js")) && !File.Exists(Path.Combine(seeded, "2.38.17", "Cookies")), "portable seeding must copy extension assets rather than profile data");
+            Check(AmbientSettings.Read(Path.Combine(seeded, "brave-settings.json")).Expected.Count == 2 && File.Exists(Path.Combine(seeded, "LICENSE.txt")), "portable seeding must preserve its explicit preset and license");
+            File.WriteAllText(Path.Combine(seeded, "brave-settings.json"), "{\"brightness\":73}");
+            File.WriteAllText(Path.Combine(seeded, "2.38.17", "scripts", "fixture.js"), "installed code");
+            AmbientSettings.SeedBundled(bundle, seeded);
+            Check(File.ReadAllText(Path.Combine(seeded, "brave-settings.json")).Contains("73") && File.ReadAllText(Path.Combine(seeded, "2.38.17", "scripts", "fixture.js")) == "installed code", "relaunching a portable package must not overwrite existing user settings or installed extension contents");
+            Check(!AmbientSettings.SeedBundled(Path.Combine(root, "no-bundle"), Path.Combine(root, "unused")) && !Directory.Exists(Path.Combine(root, "unused")), "an absent optional bundle must not create user data");
         }
     }
 }

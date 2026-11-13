@@ -10,9 +10,53 @@ namespace JellyPanel
 {
     sealed partial class MainForm
     {
-        /// <summary>While a text field has focus the panel must accept activation; afterwards hand focus back.</summary>
+        /// <summary>Track the panel's text fields independently from the embedded browser.</summary>
         void SetInputMode(bool on)
         {
+            inputFocus.PanelText = on;
+            ApplyInputMode(true);
+        }
+
+        void SetBrowserInputMode(bool on, object owner = null)
+        {
+            if (!on && owner != null && !ReferenceEquals(owner, browserTextOwner)) return;
+            browserTextOwner = on ? owner : null;
+            inputFocus.BrowserText = on;
+            ApplyInputMode(true);
+        }
+
+        void SetBrowserKeyboardMode(bool on)
+        {
+            if (on && (yt == null || !yt.Visible || !yt.Enabled)) return;
+            bool changed = inputFocus.BrowserKeyboard != on;
+            inputFocus.BrowserKeyboard = on;
+            ApplyInputMode(true);
+            if (on && yt != null && yt.Visible && yt.Enabled) yt.Focus();
+            if (changed) Log.Info("browser-keyboard: " + (on ? "on" : "off"));
+            PostYtState();
+        }
+
+        void ReleaseBrowserInput()
+        {
+            bool keyboardChanged = inputFocus.BrowserKeyboard;
+            inputFocus.ClearBrowser();
+            browserTextOwner = null;
+            ApplyInputMode(true);
+            if (keyboardChanged) PostYtState();
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            inputFocus.Clear();
+            browserTextOwner = null;
+            ApplyInputMode(false); // The user selected another window; never pull focus away from it.
+            PostYtState();
+        }
+
+        void ApplyInputMode(bool restorePrevious)
+        {
+            bool on = inputFocus.Active;
             if (on == inputMode) return;
             inputMode = on;
             if (!noActivate) return;
@@ -28,7 +72,7 @@ namespace JellyPanel
                 SetExStyle(true);
                 var p = prevForeground;
                 prevForeground = IntPtr.Zero;
-                if (p != IntPtr.Zero && !IsOwnWindow(p) && Native.IsWindow(p)) Native.SetForegroundWindow(p);
+                if (restorePrevious && IsOwnWindow(Native.GetForegroundWindow()) && p != IntPtr.Zero && !IsOwnWindow(p) && Native.IsWindow(p)) Native.SetForegroundWindow(p);
             }
         }
 

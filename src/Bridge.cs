@@ -165,6 +165,9 @@ namespace JellyPanel
                 // ---------------------------------------------------------- youtube
                 case "yt.show":
                     return ShowYt(a);
+                case "yt.keyboard":
+                    SetBrowserKeyboardMode(Json.Bool(a, "on"));
+                    return Done;
                 case "yt.hide":
                     ytWanted = false;
                     LayoutYt();

@@ -84,24 +84,38 @@ namespace JellyPanel
             {
                 var address = BrowserPolicy.DesktopUrl(a.Uri);
                 if (address != a.Uri) { a.Cancel = true; c.Navigate(address); return; }
+                SetBrowserInputMode(false);
                 ytLoading = true; PostYtState();
             };
             c.NavigationCompleted += (o, a) => { ytLoading = false; RememberBrowserUrl(); PostYtState(); };
             c.ContainsFullScreenElementChanged += (o, a) => { ytFull = c.ContainsFullScreenElement; LayoutYt(); PostYtState(); };
-            c.WebMessageReceived += (o, a) =>
-            {
-                string m;
-                try { m = a.TryGetWebMessageAsString(); } catch { return; }
-                if (m == "focus") SetInputMode(true);
-                else if (m == "blur") SetInputMode(false);
-                else if (m == "touch") PostEvent("activity", null);
-            };
-            await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-page.js")));
+            c.WebMessageReceived += OnBrowserMessage;
+            c.FrameCreated += (o, a) => BindBrowserFrame(a.Frame);
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-page.js")) + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-video.js")));
             await LoadAmbientExtension(c);
             if (yt != view || view.IsDisposed) return;
             var lastUrl = store.GetString("browser.lastUrl", YtHome);
             Uri last;
             c.Navigate(Uri.TryCreate(lastUrl, UriKind.Absolute, out last) && (last.Scheme == "http" || last.Scheme == "https") ? BrowserPolicy.DesktopUrl(last.AbsoluteUri) : YtHome);
+        }
+
+        void OnBrowserMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            string message;
+            try { message = args.TryGetWebMessageAsString(); } catch { return; }
+            if (message == "touch") { PostEvent("activity", null); return; }
+            if (yt == null || !yt.Visible || !yt.Enabled) return;
+            if (message == "focus") SetBrowserInputMode(true, sender);
+            else if (message == "blur") SetBrowserInputMode(false, sender);
+            else if (message == "keyboard-focus") SetBrowserKeyboardMode(true);
+            else if (message == "keyboard-release") SetBrowserKeyboardMode(false);
+        }
+
+        void BindBrowserFrame(CoreWebView2Frame frame)
+        {
+            frame.WebMessageReceived += OnBrowserMessage;
+            frame.FrameCreated += (sender, args) => BindBrowserFrame(args.Frame);
+            frame.Destroyed += (sender, args) => SetBrowserInputMode(false, frame);
         }
 
         void RememberBrowserUrl()
@@ -120,12 +134,12 @@ namespace JellyPanel
 
         void PostYtState()
         {
-            if (yt == null || yt.CoreWebView2 == null) return;
+            if (yt == null || yt.IsDisposed || yt.CoreWebView2 == null || closing) return;
             var c = yt.CoreWebView2;
             PostEvent("yt", new Dictionary<string, object>
             {
                 { "canBack", c.CanGoBack }, { "canForward", c.CanGoForward }, { "url", c.Source },
-                { "title", c.DocumentTitle }, { "loading", ytLoading }, { "full", ytFull }, { "ambient", ambientState }
+                { "title", c.DocumentTitle }, { "loading", ytLoading }, { "full", ytFull }, { "ambient", ambientState }, { "keyboard", inputFocus.BrowserKeyboard }
             });
         }
 
@@ -138,6 +152,7 @@ namespace JellyPanel
             bool show = ytFull || (ytWanted && ytRect.Width >= 8 && ytRect.Height >= 8);
             if (!show)
             {
+                ReleaseBrowserInput();
                 // Only hidden: whatever is playing keeps playing while another page is open.
                 // Disabled too: a hidden-but-enabled second WebView2 breaks touch on the panel (WebView2 #5371).
                 if (yt.Enabled) yt.Enabled = false;
@@ -191,6 +206,7 @@ namespace JellyPanel
         void DisposeYt(bool remember = true)
         {
             if (yt == null) return;
+            ReleaseBrowserInput();
             if (remember) RememberBrowserUrl();
             try
             {

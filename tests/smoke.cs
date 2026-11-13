@@ -198,6 +198,7 @@ namespace JellyPanel
             if (!ReferenceEquals(browser, ytField.GetValue(form))) throw new Exception("retained browser page was destroyed");
             if (Json.Parse(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('draft').value")) as string != "retained form") throw new Exception("retained form state changed");
             await BrowserLayoutChecks(form, browser);
+            await VideoKeyboardChecks(browser);
             await AmbientBeforeRelease(form, browser);
             const string address = "https://127.0.0.1:1/"; // Offline sentinel; no external website is opened.
             browser.CoreWebView2.Navigate(address);

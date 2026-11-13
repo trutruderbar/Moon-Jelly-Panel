@@ -204,6 +204,108 @@ function browserPage(hostname = 'www.youtube.com') {
   return { events, styles, root, target, moves, touch, fire };
 }
 
+function videoKeys(hostname = 'example.com') {
+  const messages = [], documentEvents = {}, windowEvents = [], videos = [];
+  const doc = { fullscreenElement: null, addEventListener(name, fn) { documentEvents[name] = fn; }, querySelectorAll: () => videos, exitFullscreen() { doc.fullscreenElement = null; return Promise.resolve(); } };
+  const context = vm.createContext({ document: doc, window: { addEventListener(name, fn) { if (name === 'keydown') windowEvents.push(fn); } }, location: { hostname }, chrome: { webview: { postMessage: m => messages.push(m) } }, innerWidth: 1200, innerHeight: 800, getComputedStyle: v => v.css || { display: 'block', visibility: 'visible', opacity: '1' } });
+  vm.runInContext(read('ui/js/browser-video.js'), context);
+  function video(props = {}) {
+    const v = { tagName: 'VIDEO', isConnected: true, currentTime: 20, duration: 100, paused: false, muted: false, volume: .5, playbackRate: 1, textTracks: [{ kind: 'captions', mode: 'disabled' }],
+      seekable: { length: 1, start: () => 0, end: () => 100 },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 }),
+      play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; },
+      requestFullscreen() { doc.fullscreenElement = this; return Promise.resolve(); }, ...props };
+    videos.push(v); return v;
+  }
+  function key(key, props = {}) {
+    const e = { key, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
+    for (const fn of windowEvents) fn(e);
+    return e;
+  }
+  const pointer = (type, v) => documentEvents.pointerdown({ pointerType: type, button: 0, target: v, composedPath: () => [v] });
+  return { messages, doc, video, key, pointer };
+}
+
+test('mouse interaction requests browser focus while touch interaction preserves game focus', () => {
+  const t = videoKeys(), v = t.video();
+  t.pointer('touch', v);
+  assert.deepEqual(t.messages, []);
+  t.pointer('mouse', v);
+  assert.deepEqual(t.messages, ['keyboard-focus']);
+});
+
+test('general video shortcuts seek by the expected intervals and support percentage/home/end jumps', () => {
+  const t = videoKeys(), v = t.video();
+  assert.equal(t.key('ArrowRight').defaultPrevented, true); assert.equal(v.currentTime, 25);
+  t.key('ArrowLeft'); assert.equal(v.currentTime, 20);
+  t.key('j'); assert.equal(v.currentTime, 10);
+  t.key('l'); assert.equal(v.currentTime, 20);
+  t.key('5'); assert.equal(v.currentTime, 50);
+  t.key('Home'); assert.equal(v.currentTime, 0);
+  t.key('ArrowLeft'); assert.equal(v.currentTime, 0);
+  t.key('End'); assert.equal(v.currentTime, 100);
+});
+
+test('general video shortcuts control playback, volume, speed, captions and fullscreen once', () => {
+  const t = videoKeys(), v = t.video();
+  t.key('k'); assert.equal(v.paused, true);
+  t.key('k', { repeat: true }); assert.equal(v.paused, true);
+  t.key(' '); assert.equal(v.paused, false);
+  t.key('m'); assert.equal(v.muted, true);
+  t.key('ArrowUp'); assert.equal(v.muted, false); assert.equal(v.volume, .55);
+  t.key('ArrowDown'); assert.equal(v.volume, .5);
+  t.key('>', { shiftKey: true }); assert.equal(v.playbackRate, 1.25);
+  t.key('<', { shiftKey: true }); assert.equal(v.playbackRate, 1);
+  t.key('c'); assert.equal(v.textTracks[0].mode, 'showing');
+  t.key('c'); assert.equal(v.textTracks[0].mode, 'disabled');
+  t.key('f'); assert.equal(t.doc.fullscreenElement, v);
+  t.key('f'); assert.equal(t.doc.fullscreenElement, null);
+});
+
+test('editing, browser modifiers, IME and site-handled shortcuts are not intercepted', () => {
+  const t = videoKeys(), v = t.video();
+  for (const props of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { defaultPrevented: true }, { target: { closest: () => ({}) } }]) t.key('ArrowRight', props);
+  t.key('ArrowRight', { composedPath: () => [{ closest: () => ({}) }, { closest: () => null }] });
+  assert.equal(v.currentTime, 20);
+  assert.equal(v.volume, .5);
+});
+
+test('YouTube retains native hotkeys without double seeking or toggling', () => {
+  const t = videoKeys('www.youtube.com'), v = t.video();
+  for (const key of ['ArrowRight', 'ArrowLeft', 'j', 'l', 'k', ' ', 'm', 'f', 'c', '>']) assert.equal(t.key(key).defaultPrevented, false);
+  assert.equal(v.currentTime, 20);
+  assert.equal(v.paused, false);
+});
+
+test('video targeting prefers visible playing media and honors the last selected player', () => {
+  const t = videoKeys();
+  const paused = t.video({ paused: true }), playing = t.video();
+  t.key('ArrowRight'); assert.equal(playing.currentTime, 25); assert.equal(paused.currentTime, 20);
+  t.pointer('touch', paused);
+  t.key('ArrowRight'); assert.equal(paused.currentTime, 25);
+  paused.css = { display: 'none' };
+  t.key('ArrowRight'); assert.equal(playing.currentTime, 30);
+});
+
+test('seeking respects live/discontinuous ranges and ignores unavailable media time', () => {
+  const t = videoKeys(), v = t.video({ duration: Infinity, currentTime: 105, seekable: { length: 2, start: i => [100, 120][i], end: i => [110, 140][i] } });
+  t.key('l'); assert.equal(v.currentTime, 110);
+  t.key('Home'); assert.equal(v.currentTime, 100);
+  assert.equal(t.key('5').defaultPrevented, false);
+  v.seekable = { length: 0 }; v.duration = NaN;
+  assert.equal(t.key('ArrowRight').defaultPrevented, false);
+});
+
+test('Escape releases temporary browser focus while fullscreen and focused buttons keep native behavior', () => {
+  const t = videoKeys(), v = t.video();
+  t.key('Escape'); assert.deepEqual(t.messages, ['keyboard-release']);
+  t.doc.fullscreenElement = v;
+  t.key('Escape'); assert.equal(t.messages.length, 1);
+  const button = { closest: selector => selector.startsWith('button,') ? {} : null };
+  assert.equal(t.key(' ', { target: button }).defaultPrevented, false);
+  assert.equal(v.paused, false);
+});
+
 test('YouTube direct scrolling follows the finger and ends without a fling', () => {
   const b = browserPage();
   b.fire('touchstart', 100, 300);

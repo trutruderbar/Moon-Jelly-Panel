@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.5.1.0 — 2026-11-14
+
+- Let an explicit mouse click in the embedded browser, or its new keyboard toolbar button, activate keyboard input. Keep panel text fields, browser text fields and browser keyboard mode separate; release temporary keyboard focus on page hiding or deactivation. Touch-only browsing retains the foreground game's keyboard focus. Escape releases keyboard mode outside fullscreen.
+- Preserve YouTube's native shortcuts. Add a fallback for visible HTML5 videos on other sites: seeking, play/pause, volume, mute, speed, fullscreen and captions. Respect text editing, modifiers, composition, native buttons and already-handled site events. Support messages from nested browser frames.
+- Build portable ZIPs in an isolated temporary directory without interrupting the running panel. With `package.ps1 -IncludeAmbient`, include only the extension code, license and an explicitly validated visual-settings export. Audit the archive for profile and personal data before publishing it.
+- Seed bundled Ambient files into a fresh user's local storage on first browser use, without requiring Brave or overwriting existing package contents/preferences. The supplied local distribution includes Ambient light 2.38.17 and the 50 provided visual preferences; those private preferences remain outside Git.
+
+Validation: 45 JavaScript tests and 212 native checks. Both real-WebView2 smoke modes passed with the bundled extension seeded into fresh data folders and all 50 preferences verified. Trusted Chromium key events exercised seek/play/pause/speed on a recorded canvas video and preserved text input. An online YouTube probe verified native five-second arrow-key seeking without double handling, rendered captions and the enabled Ambient canvases. Physical keyboard focus across the user's elevated panel and other windows remains a device check.
+
 ## 1.5.0.0 — 2026-11-14
 
 - Support an optional local Ambient light for YouTube extension in the embedded browser. Enable WebView2's extension API, validate the extension identity, and load a stable per-user copy of the version already installed in Brave. Keep Brave and the source export unchanged.

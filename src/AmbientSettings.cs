@@ -51,6 +51,52 @@ namespace JellyPanel
         }
         static bool Number(object value) { return value is int || value is long || value is double || value is decimal; }
 
+        // Portable packages contain only code/assets and an explicit visual-settings export,
+        // never a browser profile. Seed once into stable per-user storage for WebView2.
+        public static bool SeedBundled(string bundleRoot, string userRoot)
+        {
+            var source = FindPackage(bundleRoot);
+            if (source == null) return false;
+            VerifyPackage(source);
+            string export = Path.Combine(bundleRoot, "brave-settings.json");
+            if (File.Exists(export)) Read(export);
+            userRoot = Path.GetFullPath(userRoot);
+            Directory.CreateDirectory(userRoot);
+            string package = Path.Combine(userRoot, Path.GetFileName(source));
+            if (!Directory.Exists(package))
+            {
+                string staging = Path.Combine(userRoot, "installing-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(staging);
+                foreach (string part in new[] { "manifest.json", "options.html", "images", "scripts", "styles" })
+                {
+                    string item = Path.Combine(source, part), target = Path.Combine(staging, part);
+                    if (File.Exists(item)) File.Copy(item, target);
+                    else if (Directory.Exists(item)) CopyTree(item, target);
+                }
+                VerifyPackage(staging);
+                // Both directory-move targets are constructed children of this explicit user root.
+                string prefix = userRoot.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!Path.GetFullPath(staging).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !Path.GetFullPath(package).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) throw new IOException("Ambient 安裝路徑無效");
+                Directory.Move(staging, package);
+            }
+            string destination = Path.Combine(userRoot, "brave-settings.json");
+            if (File.Exists(export) && !File.Exists(destination)) File.Copy(export, destination);
+            string license = Path.Combine(bundleRoot, "LICENSE.txt");
+            if (File.Exists(license) && !File.Exists(Path.Combine(userRoot, "LICENSE.txt"))) File.Copy(license, Path.Combine(userRoot, "LICENSE.txt"));
+            return true;
+        }
+        static void CopyTree(string source, string destination)
+        {
+            if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ambient 套件不能包含連結目錄");
+            Directory.CreateDirectory(destination);
+            foreach (string file in Directory.GetFiles(source))
+            {
+                if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new IOException("Ambient 套件不能包含連結檔案");
+                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+            }
+            foreach (string directory in Directory.GetDirectories(source)) CopyTree(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+
         public static string FindPackage(string root)
         {
             if (!Directory.Exists(root)) return null;

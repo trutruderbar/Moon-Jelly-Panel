@@ -51,6 +51,7 @@ namespace JellyPanel
             string root = Path.Combine(Log.DataDir, "Extensions", AmbientSettings.ExtensionId);
             try
             {
+                AmbientSettings.SeedBundled(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "extensions", AmbientSettings.ExtensionId), root);
                 string package = AmbientSettings.FindPackage(root);
                 if (package == null) { ambientState = new Dictionary<string, object> { { "state", "absent" } }; return; }
                 AmbientSettings.VerifyPackage(package);

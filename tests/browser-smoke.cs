@@ -59,7 +59,13 @@ namespace JellyPanel
                 Console.WriteLine("Online Ambient light probe: " + await c.ExecuteScriptAsync("JSON.stringify({enabled:document.documentElement.hasAttribute('data-ambientlight-enabled'),canvases:[...document.querySelectorAll('.ambientlight canvas')].map(c=>({width:c.width,height:c.height})),settingsButton:!!document.querySelector('.ytp-ambientlight-settings-button')})"));
             }
             using (var image = File.Create(Path.Combine(Log.Root, "youtube-online-captions.png"))) await c.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
-            await c.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>v.pause())");
+            await c.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>v.pause());document.getElementById('movie_player').focus()");
+            double before = Convert.ToDouble(Json.Parse(await c.ExecuteScriptAsync("document.querySelector('video').currentTime")));
+            await VideoKey(browser, "ArrowRight", "ArrowRight", 39);
+            await WaitScript(browser, "Math.abs(document.querySelector('video').currentTime-" + (before + 5).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")<.8", "YouTube native forward seek exactly once");
+            await VideoKey(browser, "ArrowLeft", "ArrowLeft", 37);
+            await WaitScript(browser, "Math.abs(document.querySelector('video').currentTime-" + before.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")<.8", "YouTube native backward seek exactly once");
+            Console.WriteLine("Online YouTube keyboard passed: native arrow keys seek five seconds without duplicate fallback handling.");
             c.WebResourceResponseReceived -= captionResponse;
         }
 

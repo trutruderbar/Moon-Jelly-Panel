@@ -1,8 +1,11 @@
 # Builds Jelly Panel into .\app  (usage: .\build.ps1 [-Run])
-param([switch]$Run)
+param([switch]$Run, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$out = Join-Path $root 'app'
+$out = if ($OutputDirectory) {
+    if ([IO.Path]::IsPathRooted($OutputDirectory)) { [IO.Path]::GetFullPath($OutputDirectory) }
+    else { [IO.Path]::GetFullPath((Join-Path $root $OutputDirectory)) }
+} else { Join-Path $root 'app' }
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $fw 'csc.exe'
 $wm = Join-Path $env:WINDIR 'System32\WinMetadata'
@@ -60,7 +63,9 @@ $pmOut = Join-Path $out 'presentmon'
 New-Item -ItemType Directory -Force $pmOut | Out-Null
 Copy-Item (Join-Path $lib 'presentmon\PresentMon.exe') (Join-Path $pmOut 'PresentMon.exe') -Force
 Copy-Item (Join-Path $root 'assets\PresentMon-LICENSE.txt') (Join-Path $pmOut 'LICENSE.txt') -Force
-robocopy (Join-Path $root 'ui') (Join-Path $out 'ui') /MIR /NJH /NJS /NFL /NDL /NP | Out-Null
+$uiOut = [IO.Path]::GetFullPath((Join-Path $out 'ui'))
+if (-not $uiOut.StartsWith($out.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'UI output path escaped the build directory' }
+robocopy (Join-Path $root 'ui') $uiOut /MIR /NJH /NJS /NFL /NDL /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'Copying ui failed' }
 $global:LASTEXITCODE = 0
 Write-Host "Built $out\JellyPanel.exe"

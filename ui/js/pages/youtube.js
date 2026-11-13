@@ -9,6 +9,7 @@ import { sheet, toast, confirmSheet } from '../ui/components.js';
 import * as bridge from '../core/bridge.js';
 
 let frame, btns = {}, active = false, timer = 0, loading, urlInput, quick;
+let keyboardMode = false;
 const BM_DEFAULT = [
   { n: 'Google', u: 'https://www.google.com/' },
   { n: 'YouTube', u: 'https://www.youtube.com/' },
@@ -96,6 +97,7 @@ export default {
         quick,
         h('span.sp'),
         h('div.yt-title.ellipsis'),
+        mk('keys', 'command', '啟用影片快捷鍵（Esc 離開）', () => bridge.call('yt.keyboard', { on: !keyboardMode }).catch(() => {})),
         mk('ambient', 'sparkle', '環境光設定', () => nav('ambient')),
         mk('kb', 'keyboard', '觸控鍵盤', () => bridge.send('sys.touchkb'))),
       frame);
@@ -157,6 +159,10 @@ export default {
       el.querySelector('.yt-title').textContent = (s.title || '').replace(/ - YouTube$/, '');
       frame.classList.toggle('loaded', true);
       btns.reload.classList.toggle('spinning', !!s.loading);
+      keyboardMode = !!s.keyboard;
+      btns.keys.setAttribute('aria-pressed', String(keyboardMode));
+      btns.keys.classList.toggle('on', keyboardMode);
+      btns.keys.title = keyboardMode ? '影片快捷鍵已啟用（Esc 離開）' : '啟用影片快捷鍵（Esc 離開）';
       btns.ambient.disabled = s.ambient?.state !== 'ready';
       btns.ambient.title = s.ambient?.state === 'ready' ? `環境光設定 · ${s.ambient.version} · 已套用 ${s.ambient.settings} 項設定` : s.ambient?.error || '尚未安裝 Ambient light';
     });
