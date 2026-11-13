@@ -44,6 +44,7 @@ namespace JellyPanel
     static class Log
     {
         public static string DataDir;
+        public static void Info(string message) { }
         public static void Error(string where, Exception ex) { }
     }
     static class SystemControl

@@ -1,7 +1,7 @@
 // Keep process Present() rate and monitor refresh rate as separate quantities.
 export function fpsView(value, info, hz) {
   const active = info?.source === 'PresentMon' && info?.state === 'live' && Number.isFinite(value) && value > 0;
-  const status = { disabled: '已關閉', waiting: '待偵測', sampling: '未取得', permission: '需要權限', unavailable: '無法取得' };
+  const status = { disabled: '已關閉', waiting: '待偵測', sampling: '等待幀資料', permission: '需要權限', unsupported: '資料格式不支援', unavailable: '無法取得' };
   return {
     active,
     value: active ? String(Math.round(value * 10) / 10) : '—',

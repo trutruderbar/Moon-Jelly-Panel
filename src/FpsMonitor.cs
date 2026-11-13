@@ -19,6 +19,8 @@ namespace JellyPanel
         }
         Capture capture;
         int target;
+        int reportedPid = -1;
+        string reportedState;
         DateTime retryAfter;
         public volatile string LastError;
         public volatile bool Tracking;
@@ -57,15 +59,20 @@ namespace JellyPanel
                 catch (Exception ex) { Stop(); LastError = ex.Message; retryAfter = DateTime.UtcNow.AddSeconds(60); Log.Error("fps-start", ex); }
             }
             if (capture == null) return Reading(-1, 0, pid, name, LastError != null && LastError.Contains("需要權限") ? "permission" : "unavailable", LastError);
-            if (capture.Reader.Error != null) { LastError = capture.Reader.Error; return Reading(-1, 0, pid, name, "unavailable", LastError); }
+            if (capture.Reader.Error != null) { LastError = capture.Reader.Error; return Reading(-1, 0, pid, name, "unsupported", LastError); }
             LastError = null;
             double frameMs;
             double fps = capture.Reader.Read(DateTime.UtcNow, out frameMs);
             return Reading(fps, frameMs, pid, name, fps > 0 ? "live" : "sampling", fps > 0 ? "PresentMon：指定程式的呈現幀率（非螢幕更新率）" : capture.Reader.Error ?? "尚未收到足夠的呈現事件；遊戲暫停、最小化或不支援時不會顯示數字。");
         }
 
-        static Dictionary<string, object> Reading(double fps, double ms, int pid, string name, string state, string detail)
+        Dictionary<string, object> Reading(double fps, double ms, int pid, string name, string state, string detail)
         {
+            if (state != reportedState || pid != reportedPid)
+            {
+                reportedState = state; reportedPid = pid;
+                Log.Info("fps: " + state + " pid=" + pid + " name=" + name + " f=" + fps.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + detail);
+            }
             return new Dictionary<string, object> { { "f", fps }, { "frameMs", ms }, { "pid", pid }, { "name", name }, { "source", "PresentMon" }, { "state", state }, { "detail", detail } };
         }
 

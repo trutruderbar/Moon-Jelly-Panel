@@ -19,6 +19,11 @@ namespace JellyPanel
         public string Error { get; private set; }
         public PresentFrameReader(int pid) { this.pid = pid; }
 
+        static int Column(string[] fields, string name)
+        {
+            return Array.FindIndex(fields, field => string.Equals(field.Trim().TrimStart('\uFEFF'), name, StringComparison.OrdinalIgnoreCase));
+        }
+
         internal static string[] Csv(string line)
         {
             var values = new List<string>(); var value = new StringBuilder(); bool quoted = false;
@@ -39,10 +44,10 @@ namespace JellyPanel
             var fields = Csv(line);
             lock (gate)
             {
-                if (fields.Contains("ProcessID"))
+                if (Column(fields, "ProcessID") >= 0)
                 {
-                    processCol = Array.IndexOf(fields, "ProcessID"); chainCol = Array.IndexOf(fields, "SwapChainAddress");
-                    timeCol = Array.IndexOf(fields, "TimeInSeconds"); deltaCol = Array.IndexOf(fields, "MsBetweenPresents");
+                    processCol = Column(fields, "ProcessID"); chainCol = Column(fields, "SwapChainAddress");
+                    timeCol = Column(fields, "TimeInSeconds"); deltaCol = Column(fields, "msBetweenPresents");
                     Error = chainCol < 0 || timeCol < 0 || deltaCol < 0 ? "PresentMon 資料格式不支援，未計算 FPS。" : null;
                     chains.Clear(); latest = -1; return;
                 }

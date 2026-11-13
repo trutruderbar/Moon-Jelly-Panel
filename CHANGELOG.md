@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.4.4.0 — 2026-11-14
+
+- Fix parsing the bundled PresentMon 2.6.0 `--v1_metrics` output: its actual frame-time column is `msBetweenPresents`, while the reader incorrectly required `MsBetweenPresents`. Match headers without case sensitivity and tolerate a BOM and surrounding whitespace.
+- Test the exact collector header and Minecraft-style `javaw.exe` / `Other` runtime rows. The integration helper now emits the real schema instead of matching the parser's incorrect capitalization.
+- Distinguish missing frame events from unsupported data in the FPS label. Log target/state transitions once, including the selected executable and PID, to make actual game capture failures diagnosable.
+
+Validation: the new real-schema regression failed before the fix and passed afterward; 37 JavaScript tests, 184 native checks, and both WebView2 smoke modes pass. Live Minecraft capture still requires validation in the elevated running application.
+
 ## 1.4.3.0 — 2026-11-14
 
 - Use the real Windows browser identity instead of spoofing Android. Route legacy mobile YouTube URLs to the desktop site while preserving video IDs, playlists, queries and fragments. Disable accidental pinch magnification and swipe history navigation.

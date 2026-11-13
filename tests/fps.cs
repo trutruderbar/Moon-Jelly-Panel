@@ -15,6 +15,15 @@ namespace JellyPanel
             foreach (var other in new[] { "https://www.youtube.com/watch?v=x", "https://m.youtube.com.evil.test/", "https://example.com/m.youtube.com", "about:blank" })
                 Check(BrowserPolicy.DesktopUrl(other) == other, "desktop routing must not change unrelated addresses");
             var now = DateTime.UtcNow;
+            // Exact --v1_metrics header from the pinned PresentMon 2.6.0 collector.
+            var realSchema = new PresentFrameReader(42);
+            realSchema.Add("Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents", now);
+            for (int i = 0; i < 5; i++) realSchema.Add("javaw.exe,42,0x1,Other,0,0,0," + (i * .01).ToString(CultureInfo.InvariantCulture) + ",0.1,10", now);
+            double realMs;
+            Check(realSchema.Read(now, out realMs) == 100 && realSchema.Error == null, "real PresentMon v1 lowercase msBetweenPresents must produce FPS for Minecraft-style Other runtime rows");
+            realSchema.Add("\uFEFFprocessid, swapchainaddress ,timeinseconds,MSBETWEENPRESENTS", now);
+            for (int i = 0; i < 5; i++) realSchema.Add("42,0x1," + (i * .02).ToString(CultureInfo.InvariantCulture) + ",20", now);
+            Check(realSchema.Read(now, out realMs) == 50 && realSchema.Error == null, "header casing, BOM and surrounding whitespace must not hide valid frames");
             var reader = new PresentFrameReader(42);
             reader.Add("Application,ProcessID,SwapChainAddress,TimeInSeconds,MsBetweenPresents", now);
             double ms;

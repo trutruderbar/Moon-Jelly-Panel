@@ -171,13 +171,15 @@ test('FPS shows only live PresentMon data and always keeps monitor Hz separate',
   assert.equal(view(83, live, 144).value, '83');
   assert.equal(view(83, live, 144).refresh, '螢幕 144 Hz');
   assert.equal(view(83, live, 144).active, true);
-  for (const state of ['waiting', 'sampling', 'permission', 'unavailable', 'disabled']) {
+  for (const state of ['waiting', 'sampling', 'permission', 'unsupported', 'unavailable', 'disabled']) {
     const missing = view(144, { ...live, state }, 144);
     assert.equal(missing.value, '—', state);
     assert.equal(missing.refresh, '螢幕 144 Hz');
     assert.equal(missing.active, false);
   }
   assert.match(view(-1, { state: 'permission' }, 144).label, /需要權限/);
+  assert.match(view(-1, { state: 'unsupported' }, 144).label, /資料格式不支援/);
+  assert.match(view(-1, { state: 'sampling' }, 144).label, /等待幀資料/);
   assert.equal(view(144, null, 144).value, '—');
   assert.equal(view(144, { ...live, source: 'capture' }, 144).value, '—');
   for (const invalid of [0, -1, NaN, Infinity, '144']) assert.equal(view(invalid, live, 144).value, '—');
