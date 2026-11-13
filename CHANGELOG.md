@@ -1,5 +1,12 @@
 # Jelly Panel changes
 
+## 1.4.5.0 — 2026-11-14
+
+- Keep display-related ETW events enabled in PresentMon. The `--no_track_display` optimization prevented this machine's Minecraft `javaw.exe` / `Other` runtime path from emitting any frame records. GPU-duration and input tracking remain disabled; FPS still uses `msBetweenPresents`, independent of display cadence.
+- Add a short captured Minecraft CSV fixture (only its PID is normalized), including the driver's zero swap-chain address. Make the collector integration fixture reproduce the observed missing-event behavior when display tracking is disabled.
+
+Validation: two concurrent elevated five-second traces of the same running Minecraft process produced no stdout with display tracking disabled, and 892 frame rows with it enabled. The new integration regression failed with the old flags and passes with the fix; 37 JavaScript tests, 185 native checks and both WebView2 smoke modes pass.
+
 ## 1.4.4.0 — 2026-11-14
 
 - Fix parsing the bundled PresentMon 2.6.0 `--v1_metrics` output: its actual frame-time column is `msBetweenPresents`, while the reader incorrectly required `MsBetweenPresents`. Match headers without case sensitivity and tolerate a BOM and surrounding whitespace.

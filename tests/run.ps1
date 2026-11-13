@@ -9,6 +9,7 @@ try {
     # Windows mutations are isolated; HTTP integration uses an ephemeral loopback-only port.
     $testOut = Join-Path $env:TEMP ('JellyPanel-tests-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $testOut | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'fixtures\presentmon-minecraft-other.csv') $testOut
     $game = [IO.File]::ReadAllText((Join-Path $root 'src\GameMode.cs'))
     $game = $game.Replace('using Microsoft.Win32;', 'using Registry = TestPlatform.Registry; using RegistryValueKind = TestPlatform.RegistryValueKind;')
     [IO.File]::WriteAllText((Join-Path $testOut 'GameMode.cs'), $game)

@@ -47,7 +47,9 @@ namespace JellyPanel
                 {
                     if (!File.Exists(executable)) throw new FileNotFoundException("缺少 presentmon/PresentMon.exe，請重新編譯或使用完整發行版。");
                     var c = new Capture { Reader = new PresentFrameReader(pid), Session = "JellyPanel-" + Guid.NewGuid().ToString("N") };
-                    var info = new ProcessStartInfo(executable, "--process_id " + pid + " --output_stdout --v1_metrics --no_track_display --no_track_gpu --no_track_input --session_name " + c.Session + " --terminate_on_proc_exit")
+                    // Minecraft's observed Other-runtime path emits no frames without display ETW
+                    // events. Keep those events, but calculate FPS from Present timing, not display Hz.
+                    var info = new ProcessStartInfo(executable, "--process_id " + pid + " --output_stdout --v1_metrics --no_track_gpu --no_track_input --session_name " + c.Session + " --terminate_on_proc_exit")
                     { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(executable) };
                     c.Process = new Process { StartInfo = info };
                     c.Process.OutputDataReceived += (s, e) => { if (e.Data != null) c.Reader.Add(e.Data, DateTime.UtcNow); };

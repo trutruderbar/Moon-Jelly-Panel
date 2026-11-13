@@ -21,6 +21,10 @@ namespace JellyPanel
             for (int i = 0; i < 5; i++) realSchema.Add("javaw.exe,42,0x1,Other,0,0,0," + (i * .01).ToString(CultureInfo.InvariantCulture) + ",0.1,10", now);
             double realMs;
             Check(realSchema.Read(now, out realMs) == 100 && realSchema.Error == null, "real PresentMon v1 lowercase msBetweenPresents must produce FPS for Minecraft-style Other runtime rows");
+            // Captured from Minecraft with the bundled collector; only the PID is normalized.
+            var captured = new PresentFrameReader(42);
+            foreach (var line in File.ReadLines(Path.Combine(Log.DataDir, "presentmon-minecraft-other.csv"))) captured.Add(line, now);
+            Check(captured.Read(now, out realMs) == 167.4, "real Minecraft Other-runtime frames with a zero swap-chain address must produce their measured presentation rate");
             realSchema.Add("\uFEFFprocessid, swapchainaddress ,timeinseconds,MSBETWEENPRESENTS", now);
             for (int i = 0; i < 5; i++) realSchema.Add("42,0x1," + (i * .02).ToString(CultureInfo.InvariantCulture) + ",20", now);
             Check(realSchema.Read(now, out realMs) == 50 && realSchema.Error == null, "header casing, BOM and surrounding whitespace must not hide valid frames");

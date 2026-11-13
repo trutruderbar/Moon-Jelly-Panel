@@ -14,10 +14,13 @@ static class FpsHelper
         if (Array.IndexOf(args, "--terminate_existing_session") >= 0) { File.WriteAllText(stop, "stop"); return 0; }
         if (Path.GetFileName(Environment.GetCommandLineArgs()[0]).Contains("denied")) { Console.Error.WriteLine("failed to start trace session: access denied"); return 6; }
         int pid = int.Parse(Arg(args, "--process_id"));
-        Console.WriteLine("Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents");
+        // This Other-runtime fixture models Minecraft's observed driver path: no frame
+        // events were emitted with display tracking disabled, despite the game rendering.
+        bool display = Array.IndexOf(args, "--no_track_display") < 0;
+        if (display) Console.WriteLine("Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents");
         for (int i = 0; i < 400 && !File.Exists(stop); i++)
         {
-            Console.WriteLine("javaw.exe," + pid + ",0x1,Other,0,0,0," + (i * .01).ToString(CultureInfo.InvariantCulture) + ",0.1,10");
+            if (display) Console.WriteLine("javaw.exe," + pid + ",0x1,Other,0,0,0," + (i * .01).ToString(CultureInfo.InvariantCulture) + ",0.1,10");
             Thread.Sleep(20); // Intentionally different from the frame timing reported above.
         }
         if (File.Exists(stop)) File.Delete(stop);
