@@ -24,12 +24,15 @@ namespace JellyPanel
         async Task ExtensionPage(CoreWebView2 core, string address)
         {
             var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ulong navigationId = 0;
+            EventHandler<CoreWebView2NavigationStartingEventArgs> starting = (s, e) => { if (e.Uri == address) navigationId = e.NavigationId; };
             EventHandler<CoreWebView2NavigationCompletedEventArgs> handler = (s, e) =>
             {
-                if (core.Source != address) return;
+                if (navigationId == 0 || e.NavigationId != navigationId) return;
                 if (e.IsSuccess) ready.TrySetResult(true);
                 else ready.TrySetException(new InvalidOperationException("Ambient 設定頁無法載入：" + e.WebErrorStatus));
             };
+            core.NavigationStarting += starting;
             core.NavigationCompleted += handler;
             try
             {
@@ -43,7 +46,7 @@ namespace JellyPanel
                 }
                 throw new InvalidOperationException("Ambient 設定頁尚未就緒");
             }
-            finally { core.NavigationCompleted -= handler; }
+            finally { core.NavigationStarting -= starting; core.NavigationCompleted -= handler; }
         }
 
         async Task LoadAmbientExtension(CoreWebView2 core)

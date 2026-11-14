@@ -298,6 +298,7 @@ namespace JellyPanel
                     await BrowserChecks(form);
                     await DockChecks(web);
                     await FpsChecks(form, web);
+                    if (!restoring) await RemoteUiChecks(form);
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }

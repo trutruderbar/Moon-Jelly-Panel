@@ -243,6 +243,10 @@ namespace JellyPanel
         {
             switch (cmd)
             {
+                case "nav":
+                    var keys = RemoteCommands.NavigationKeys(arg);
+                    if (keys != null) SystemControl.SendCombo(keys);
+                    break;
                 case "media":
                     if (arg == "volup" || arg == "voldown" || arg == "volmute" || arg == "playpause" || arg == "prev" || arg == "next")
                         SystemControl.SendCombo(new object[] { arg });

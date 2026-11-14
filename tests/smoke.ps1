@@ -16,7 +16,7 @@ $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Fo
 $compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/win32manifest:' + (Join-Path $root 'src\app.manifest')),('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
     @($refs | ForEach-Object { '/r:' + $_ }) +
     @(Get-ChildItem (Join-Path $root 'src\*.cs') | Where-Object Name -ne 'Program.cs' | ForEach-Object FullName) +
-    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'), (Join-Path $PSScriptRoot 'video-smoke.cs'))
+    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'), (Join-Path $PSScriptRoot 'video-smoke.cs'), (Join-Path $PSScriptRoot 'remote-smoke.cs'))
 & (Join-Path $fw 'csc.exe') @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
 Copy-Item (Join-Path $root 'lib\*.dll') $testOut

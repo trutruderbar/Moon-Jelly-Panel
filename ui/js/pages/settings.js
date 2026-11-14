@@ -9,6 +9,7 @@ import { sheet, segmented, toggle, slider, toast } from '../ui/components.js';
 import { ACCENTS } from '../main.js';
 import { backupControls } from '../ui/backup.js';
 import { openDiagnostics } from '../ui/diagnostics.js';
+import { remoteControls } from '../ui/remote.js';
 
 const THEMES = [
   { id: 'jelly', name: '果凍', bg: ['#fff4f8', '#ffe6ef'], dots: ['#ff6ea2', '#ff9d6c', '#cdb8ff'] },
@@ -143,42 +144,7 @@ export async function openSettings() {
     catch { toast('建立捷徑失敗', 'info'); }
   });
 
-  // ---- 手機遙控：綁定指定區網介面，連結只在配對後有效。
-  const remoteUrl = h('span.sub.ellipsis', { style: { maxWidth: '100%', display: 'none' } }, '');
-  const remoteIface = h('select.field');
-  const copyRemote = h('button.gummy.sm.ghost', '複製連結');
-  const rotateRemote = h('button.gummy.sm.ghost', '重新配對');
-  let remoteOn = false;
-  const syncRemote = (r) => {
-    remoteOn = !!r.on;
-    remoteTgl.setValue(remoteOn);
-    remoteIface.replaceChildren(...(r.interfaces || []).map(i => h('option', { value: i.ip }, i.label)));
-    remoteIface.value = r.ip || '';
-    remoteUrl.textContent = r.url || '';
-    remoteUrl.style.display = r.url ? '' : 'none';
-    copyRemote.disabled = !r.url;
-    rotateRemote.disabled = !r.on;
-  };
-  const changeRemote = async (on, rotate = false) => {
-    try {
-      syncRemote(await bridge.call('remote.set', { on, ip: remoteIface.value, rotate }));
-      toast(on ? (rotate ? '已重新配對，舊連結已失效' : '手機遙控已開啟') : '手機遙控已關閉', 'switchTo');
-    } catch (error) {
-      remoteTgl.setValue(remoteOn);
-      toast(error.message || '無法啟動手機遙控', 'xCircle');
-      bridge.call('remote.get').then(syncRemote).catch(() => {});
-    }
-  };
-  const remoteTgl = toggle({ value: false, onChange: v => changeRemote(v) });
-  remoteIface.addEventListener('change', () => { if (remoteOn) changeRemote(true, true); });
-  copyRemote.addEventListener('click', async () => {
-    try { await bridge.call('clip.add', { text: remoteUrl.textContent }); toast('配對連結已複製，請只分享給自己的裝置', 'check'); }
-    catch { toast('無法複製連結', 'xCircle'); }
-  });
-  rotateRemote.addEventListener('click', () => changeRemote(true, true));
-  copyRemote.disabled = rotateRemote.disabled = true;
-  bridge.call('remote.get').then(syncRemote).catch(() => {});
-  const remoteCtl = h('div.col-setting', remoteIface, h('div.row', remoteTgl, copyRemote, rotateRemote), remoteUrl);
+  const remoteCtl = remoteControls();
   const fpsTgl = toggle({ value: store.get('monitor.fps'), onChange: v => store.set('monitor.fps', v) });
   const keepBrowser = toggle({ value: store.get('browser.keepAlive'), onChange: v => store.set('browser.keepAlive', v) });
   // ---- C2 警報門檻
@@ -227,7 +193,7 @@ export async function openSettings() {
     row('gamepad', '遊戲 / 前景程式 FPS', fpsTgl, 'PresentMon 呈現幀率，支援視窗遊戲；需要系統管理員或效能記錄權限，與螢幕 Hz 分開顯示'),
     row('globe', '保留瀏覽器分頁', keepBrowser, '離開分頁時保留網頁與未送出內容；關閉此選項後，閒置一分鐘會釋放分頁並記住網址'),
     h('div.section-title', '手機遙控'),
-    row('switchTo', '遙控開關', remoteCtl, '選擇電腦的區網介面，複製連結到自己的手機；配對 12 小時後到期，重新配對可立即撤銷舊連結'),
+    row('switchTo', '遙控開關', remoteCtl, '選擇區網介面後開啟遙控，用手機掃描 QR Code 或複製連結；配對有效 12 小時'),
     h('div.section-title', '資料與維護'),
     row('save', '備份與還原', backupControls(), '包含設定、快捷鍵、便條及畫作；備份可能含個人文字或 Webhook 資料，請妥善保存。還原成功後會重新開啟程式。'),
     row('pulse', '系統診斷', h('button.gummy.sm.ghost', { onclick: openDiagnostics }, '檢查功能與裝置'), '查看 OCR 語言、音訊、亮度、感測器與服務狀態，並複製結果。'),
@@ -236,6 +202,6 @@ export async function openSettings() {
     h('div.about', h('span', 'Jelly Panel'), version),
   );
   [...body.children].forEach((c, i) => popIn(c, Math.min(i, 12) * 25));
-  const mo = new MutationObserver(() => { if (!s.el.isConnected) { offWin(); mo.disconnect(); } });
+  const mo = new MutationObserver(() => { if (!s.el.isConnected) { offWin(); remoteCtl.dispose(); mo.disconnect(); } });
   mo.observe(document.getElementById('overlays'), { childList: true, subtree: false });
 }

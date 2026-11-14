@@ -234,15 +234,19 @@ namespace JellyPanel
         static void RemoteSettings()
         {
             var page = (string)typeof(Remote).GetMethod("Page", PrivateStatic).Invoke(null, null);
-            Check(page.Contains("onclick=\"q('shot')\"") && page.Contains("onclick=\"q('lock')\""), "remote buttons must send dedicated commands");
+            Check(page.Contains("data-cmd=\"shot\"") && page.Contains("id=\"lock-dialog\""), "remote UI must provide screenshots and confirmed locking");
             var dispatch = typeof(Remote).GetMethod("Dispatch", PrivateStatic);
             string command = null;
             Remote.Handler = (cmd, arg) => command = cmd;
             Check((bool)dispatch.Invoke(null, new object[] { "shot", "" }) && command == "shot", "shot must reach the handler");
             Check((bool)dispatch.Invoke(null, new object[] { "lock", "" }) && command == "lock", "lock must reach the handler");
-            foreach (var request in new[] { new[] { "media", "shot" }, new[] { "unknown", "" }, new[] { "volume", "NaN" }, new[] { "volume", "2" }, new[] { "sleep", "-1" } })
+            foreach (var request in new[] { new[] { "media", "shot" }, new[] { "unknown", "" }, new[] { "volume", "NaN" }, new[] { "volume", "2" }, new[] { "sleep", "-1" }, new[] { "nav", "win" }, new[] { "nav", "ctrl+alt+delete" } })
                 Check(!(bool)dispatch.Invoke(null, request), "invalid remote request was accepted: " + request[0]);
             Check((bool)dispatch.Invoke(null, new object[] { "media", "playpause" }), "media control must remain available");
+            Check((bool)dispatch.Invoke(null, new object[] { "nav", "ok" }) && command == "nav", "remote navigation must reach its dedicated handler");
+            Check(string.Join(",", RemoteCommands.NavigationKeys("ok")) == "enter" && string.Join(",", RemoteCommands.NavigationKeys("back")) == "esc", "remote OK and Back must map to Enter and Escape");
+            Check(string.Join(",", RemoteCommands.NavigationKeys("browserback")) == "alt,left" && string.Join(",", RemoteCommands.NavigationKeys("desktop")) == "win,D", "remote browser and desktop actions must map to complete fixed key presses");
+            Check(RemoteCommands.NavigationKeys("F4") == null && RemoteCommands.NavigationKeys(null) == null, "remote navigation cannot accept arbitrary keys");
         }
 
         static void PersistenceSettings()
@@ -420,6 +424,13 @@ namespace JellyPanel
             {
                 var page = Request(port, "GET / HTTP/1.1\r\nHost: local\r\n\r\n");
                 Check(page.StartsWith("HTTP/1.1 200") && !page.Contains(token), "public control page must not contain its pairing secret");
+                Check(Request(port, "GET /remote.css HTTP/1.1\r\nHost: local\r\n\r\n").Contains("Content-Type: text/css"), "remote styles must use a browser-loadable MIME type");
+                Check(Request(port, "GET /remote.js HTTP/1.1\r\nHost: local\r\n\r\n").Contains("Content-Type: text/javascript"), "remote script must use a browser-loadable MIME type");
+                Check(Request(port, "GET /../settings.json HTTP/1.1\r\nHost: local\r\n\r\n").StartsWith("HTTP/1.1 404"), "remote assets must not allow arbitrary file paths");
+                command = null;
+                var status = post(token, "status", "");
+                Check(status.StartsWith("HTTP/1.1 200") && status.Contains("expiresAt") && !status.Contains(token) && command == null, "authenticated connection probes must be read-only and exclude credentials");
+                Check(post("invalid", "status", "").StartsWith("HTTP/1.1 403"), "connection probes must require pairing");
                 Check(post(token, "shot", "").StartsWith("HTTP/1.1 200") && command == "shot", "authenticated POST must reach the handler");
                 command = null;
                 Check(post("invalid", "lock", "").StartsWith("HTTP/1.1 403") && command == null, "invalid pairing must not execute a command");

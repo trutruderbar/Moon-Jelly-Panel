@@ -18,6 +18,12 @@ namespace JellyPanel
         static async Task VideoKeyboardChecks(WebView2 browser)
         {
             var c = browser.CoreWebView2;
+            c.NavigateToString("<!doctype html><a id='one-click' style='display:block;width:300px;height:80px' href='#opened'>Open video with one click</a>");
+            await WaitScript(browser, "!!document.getElementById('one-click')", "single-click video link fixture");
+            await c.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"mousePressed\",\"button\":\"left\",\"buttons\":1,\"clickCount\":1,\"x\":70,\"y\":40}");
+            await c.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"mouseReleased\",\"button\":\"left\",\"buttons\":0,\"clickCount\":1,\"x\":70,\"y\":40}");
+            await WaitScript(browser, "location.hash==='#opened'", "first mouse click opens the selected video link");
+            Console.WriteLine("Browser mouse passed: a single press/release opens the link while keyboard activation is deferred until after the click.");
             c.NavigateToString("<!doctype html><style>body{margin:0}video{width:640px;height:360px}</style><video id='keys-video' tabindex='0' muted controls></video><input id='keys-text'>");
             await WaitScript(browser, "!!document.getElementById('keys-video')", "generic video fixture");
             await c.ExecuteScriptAsync(@"(async()=>{

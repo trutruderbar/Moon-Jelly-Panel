@@ -153,7 +153,7 @@ test('dock accepts keyboard and click fallback without requiring a pointer seque
 
 test('all UI modules parse and their relative imports exist', () => {
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.js') ? [path.join(dir, e.name)] : []);
-  for (const file of walk(path.join(root, 'ui/js'))) {
+  for (const file of walk(path.join(root, 'ui'))) {
     const source = fs.readFileSync(file, 'utf8');
     const result = cp.spawnSync(process.execPath, ['--input-type=module', '--check'], { input: source, encoding: 'utf8' });
     assert.equal(result.status, 0, file + '\n' + result.stderr);
@@ -205,9 +205,9 @@ function browserPage(hostname = 'www.youtube.com') {
 }
 
 function videoKeys(hostname = 'example.com') {
-  const messages = [], documentEvents = {}, windowEvents = [], videos = [];
+  const messages = [], documentEvents = {}, windowEvents = [], videos = [], timers = [];
   const doc = { fullscreenElement: null, addEventListener(name, fn) { documentEvents[name] = fn; }, querySelectorAll: () => videos, exitFullscreen() { doc.fullscreenElement = null; return Promise.resolve(); } };
-  const context = vm.createContext({ document: doc, window: { addEventListener(name, fn) { if (name === 'keydown') windowEvents.push(fn); } }, location: { hostname }, chrome: { webview: { postMessage: m => messages.push(m) } }, innerWidth: 1200, innerHeight: 800, getComputedStyle: v => v.css || { display: 'block', visibility: 'visible', opacity: '1' } });
+  const context = vm.createContext({ document: doc, window: { addEventListener(name, fn) { if (name === 'keydown') windowEvents.push(fn); } }, location: { hostname }, chrome: { webview: { postMessage: m => messages.push(m) } }, setTimeout: fn => timers.push(fn), innerWidth: 1200, innerHeight: 800, getComputedStyle: v => v.css || { display: 'block', visibility: 'visible', opacity: '1' } });
   vm.runInContext(read('ui/js/browser-video.js'), context);
   function video(props = {}) {
     const v = { tagName: 'VIDEO', isConnected: true, currentTime: 20, duration: 100, paused: false, muted: false, volume: .5, playbackRate: 1, textTracks: [{ kind: 'captions', mode: 'disabled' }],
@@ -223,14 +223,19 @@ function videoKeys(hostname = 'example.com') {
     return e;
   }
   const pointer = (type, v) => documentEvents.pointerdown({ pointerType: type, button: 0, target: v, composedPath: () => [v] });
-  return { messages, doc, video, key, pointer };
+  return { messages, doc, video, key, pointer, click: type => documentEvents.click({ pointerType: type, button: 0 }), finishClick: () => timers.splice(0).forEach(fn => fn()) };
 }
 
-test('mouse interaction requests browser focus while touch interaction preserves game focus', () => {
+test('a mouse click completes before native activation while touch preserves game focus', () => {
   const t = videoKeys(), v = t.video();
   t.pointer('touch', v);
+  t.click('touch'); t.finishClick();
   assert.deepEqual(t.messages, []);
   t.pointer('mouse', v);
+  assert.deepEqual(t.messages, [], 'activation during mouse-down can cancel the first click');
+  t.click('mouse');
+  assert.deepEqual(t.messages, [], 'a link default action must finish before changing native focus');
+  t.finishClick();
   assert.deepEqual(t.messages, ['keyboard-focus']);
 });
 
@@ -706,51 +711,6 @@ test('drawing flush waits for acknowledgement and retains failed or newer edits'
   await settle(); complete(); await retry;
   assert.equal(vm.runInContext('dirty', ctx), false);
   assert.equal(writes.length, 3);
-});
-
-function remotePage() {
-  const source = read('src/Remote.cs');
-  const start = source.indexOf('<script>') + '<script>'.length;
-  const code = source.slice(start, source.indexOf('</script>', start)).replace(/""/g, '"');
-  const requests = [], session = new Map(), status = { textContent: '' };
-  const ctx = vm.createContext({
-    URLSearchParams, location: { hash: '#k=test-pairing', pathname: '/' },
-    sessionStorage: { getItem: k => session.get(k), setItem: (k, v) => session.set(k, v) },
-    history: { replaceState(...args) { ctx.historyArgs = args; } },
-    document: { getElementById: () => status }, setTimeout: fn => setTimeout(fn, 0),
-    fetch: async (url, options) => { requests.push({ url, options }); return { ok: true }; },
-  });
-  vm.runInContext(code, ctx);
-  return { ctx, requests, session, status };
-}
-
-test('remote page keeps pairing out of request URLs and sends authenticated POST commands', async () => {
-  const t = remotePage();
-  await vm.runInContext("q('shot')", t.ctx);
-  assert.equal(t.requests[0].url, '/api');
-  assert.equal(t.requests[0].options.method, 'POST');
-  assert.equal(t.requests[0].options.headers.Authorization, 'Bearer test-pairing');
-  assert.equal(t.requests[0].options.body.get('cmd'), 'shot');
-  assert.equal(t.session.get('jelly-key'), 'test-pairing');
-  assert.equal(t.ctx.historyArgs[2], '/');
-  t.ctx.fetch = async () => ({ ok: false, status: 403 });
-  await vm.runInContext("q('lock')", t.ctx);
-  assert.match(t.status.textContent, /配對已失效/);
-});
-
-test('remote volume sends the latest slider value without overlapping request batches', async () => {
-  const t = remotePage();
-  let finish;
-  t.ctx.fetch = async (url, options) => { t.requests.push({ url, options }); await new Promise(resolve => { finish = resolve; }); return { ok: true }; };
-  vm.runInContext("v('.1');v('.2');v('.3');", t.ctx);
-  await settle();
-  assert.equal(t.requests.length, 1);
-  finish();
-  await settle();
-  assert.equal(t.requests.length, 2);
-  assert.equal(t.requests[1].options.body.get('arg'), '.3');
-  finish();
-  await settle();
 });
 
 function maintenanceContext(module) {

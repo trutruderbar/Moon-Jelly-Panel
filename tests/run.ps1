@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
-    & node --test (Join-Path $PSScriptRoot 'ui.cjs')
+    & node --test (Join-Path $PSScriptRoot 'ui.cjs') (Join-Path $PSScriptRoot 'remote-ui.cjs')
     if ($LASTEXITCODE -ne 0) { throw 'UI regressions failed' }
 
     # Compile the production classes against in-memory Windows substitutes.
@@ -11,6 +11,8 @@ try {
     New-Item -ItemType Directory -Path $testOut | Out-Null
     Copy-Item (Join-Path $PSScriptRoot 'fixtures\presentmon-minecraft-other.csv') $testOut
     Copy-Item (Join-Path $PSScriptRoot 'fixtures\ambient-manifest.json') $testOut
+    New-Item -ItemType Directory -Path (Join-Path $testOut 'ui') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'ui\remote') -Destination (Join-Path $testOut 'ui') -Recurse
     $game = [IO.File]::ReadAllText((Join-Path $root 'src\GameMode.cs'))
     $game = $game.Replace('using Microsoft.Win32;', 'using Registry = TestPlatform.Registry; using RegistryValueKind = TestPlatform.RegistryValueKind;')
     [IO.File]::WriteAllText((Join-Path $testOut 'GameMode.cs'), $game)
@@ -24,7 +26,7 @@ try {
     & $csc /nologo /noconfig /codepage:65001 /nowarn:0649 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
         ('/out:' + (Join-Path $testOut 'NativeTests.exe')) `
         (Join-Path $testOut 'GameMode.cs') (Join-Path $testOut 'ClipboardHistory.cs') `
-        (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $root 'src\RemoteAccess.cs') `
+        (Join-Path $root 'src\Json.cs') (Join-Path $root 'src\Remote.cs') (Join-Path $root 'src\RemoteAccess.cs') (Join-Path $root 'src\RemoteCommands.cs') `
         (Join-Path $root 'src\DataFiles.cs') (Join-Path $root 'src\Store.cs') (Join-Path $root 'src\Notes.cs') (Join-Path $root 'src\Doodle.cs') `
         (Join-Path $root 'src\UsageStore.cs') (Join-Path $root 'src\ArtworkCache.cs') (Join-Path $root 'src\Backup.cs') (Join-Path $root 'src\Diagnostics.cs') `
         (Join-Path $root 'src\FpsMonitor.cs') (Join-Path $root 'src\PresentFrameReader.cs') (Join-Path $root 'src\BrowserPolicy.cs') `

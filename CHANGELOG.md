@@ -1,5 +1,15 @@
 # Jelly Panel changes
 
+## 1.5.2.0 — 2026-11-14
+
+- Show a locally generated pairing QR Code under Settings → Phone remote while a valid pairing is enabled. Include the complete fragment credential, refresh on rotation/interface changes, clear it on shutdown/expiry, ignore stale replies, and stop timers when settings close. Vendor Project Nayuki's MIT encoder with its license and source hash; no pairing data goes to an external QR service.
+- Replace the mobile page with a responsive remote layout: a directional pad and central OK, Back/Tab/browser-back, media and volume controls, desktop/window/fullscreen actions, screenshot tool, sleep timers and a confirmed lock action. Support held directions without queued repeat bursts, preserve a quick following OK, and stop holds on cancellation/hiding/disconnection. Use fixed command-to-key mappings for the foreground window.
+- Add authenticated, read-only connection/expiry probes. Display connection loss and revoked pairing, disable controls when disconnected, and keep credentials in the fragment/session plus authenticated POST headers. Serve only the three explicit frontend files with appropriate MIME types and a same-origin content policy.
+- Defer mouse-requested browser activation until the click has completed, and avoid refocusing an already-focused browser, so native activation does not interrupt mouse-down/up when selecting a video. Keep touch and keyboard-shortcut behavior.
+- Match Ambient settings-page completion to its navigation ID so a cancelled preceding navigation cannot report a false extension-load failure.
+
+Validation: 50 JavaScript tests, 223 native checks and both real-WebView2 smoke modes. A loopback-only recorder verified actual mobile requests for directions, OK and volume, read-only status, revoked tokens and lock cancellation without sending Windows input. Real Chromium renders were checked at 320/390/430 CSS pixels for overflowing text. An independent jsQR 1.4.0 decoder recovered the complete URL/fragment from the captured QR image. A single trusted mouse press/release opened a link with browser keyboard handling enabled; physical mouse/touch and a real phone on the LAN remain device checks.
+
 ## 1.5.1.0 — 2026-11-14
 
 - Let an explicit mouse click in the embedded browser, or its new keyboard toolbar button, activate keyboard input. Keep panel text fields, browser text fields and browser keyboard mode separate; release temporary keyboard focus on page hiding or deactivation. Touch-only browsing retains the foreground game's keyboard focus. Escape releases keyboard mode outside fullscreen.

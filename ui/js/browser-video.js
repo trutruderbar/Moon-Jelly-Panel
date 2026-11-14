@@ -3,12 +3,19 @@
 (() => {
   const post = message => { try { chrome.webview.postMessage(message); } catch {} };
   const editable = target => !!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="slider"]');
-  let preferred = null;
+  let preferred = null, lastPointer = '';
   document.addEventListener('pointerdown', e => {
+    lastPointer = e.pointerType;
     const video = (e.composedPath?.() || [e.target]).find(el => el?.tagName === 'VIDEO');
     if (video) preferred = video;
-    if (e.pointerType === 'mouse' && e.button === 0) post('keyboard-focus');
   }, true);
+  document.addEventListener('click', e => {
+    if ((e.pointerType || lastPointer) === 'mouse' && e.button === 0) {
+      // Native activation between mouse-down and mouse-up can cancel Chromium's click.
+      // Let the completed click (including a link's default action) finish first.
+      setTimeout(() => post('keyboard-focus'), 0);
+    }
+  });
 
   const visible = video => {
     const r = video.getBoundingClientRect(), style = getComputedStyle(video);

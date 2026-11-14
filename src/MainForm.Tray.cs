@@ -31,7 +31,7 @@ namespace JellyPanel
             bool changed = inputFocus.BrowserKeyboard != on;
             inputFocus.BrowserKeyboard = on;
             ApplyInputMode(true);
-            if (on && yt != null && yt.Visible && yt.Enabled) yt.Focus();
+            if (on && yt != null && yt.Visible && yt.Enabled && !yt.ContainsFocus) yt.Focus();
             if (changed) Log.Info("browser-keyboard: " + (on ? "on" : "off"));
             PostYtState();
         }

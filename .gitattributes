@@ -1,0 +1,2 @@
+# Preserve the vendored generator's original formatting and recorded source hash.
+ui/js/vendor/qrcodegen.js -whitespace

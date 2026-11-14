@@ -31,3 +31,7 @@ To test first-use installation from a bundled Ambient package, with the locally 
 The helper prepares the extension beside its executable, seeds fresh per-run user directories through the production loader, verifies the imported preferences, and checks rollback and preservation after reopening. The export and browser profile stay outside Git. `-Ambient` instead prepares the extension directly in each test user's local folder.
 
 Set `JELLY_TEST_ONLINE_YOUTUBE=1` for the optional public-video probe, which checks rendered captions, Ambient rendering when installed, and native arrow-key seeking exactly once. It uses an isolated logged-out profile and pauses the video before measuring each seek.
+
+The mobile-remote checks exercise pairing QR lifecycle (rotation, expiry, shutdown and stale replies), credential handling, ordered direction/OK presses, held-key cancellation, coalesced volume and lock confirmation. The normal WebView2 run starts the production remote server on an ephemeral loopback port, replaces its Windows-action handler with a recorder, and loads its actual HTML/CSS/JS in Chromium. It checks real requests, token revocation, 320/390/430px layouts and captures screenshots. No LAN listener or Windows key presses are created by these remote checks.
+
+`pairing-qr.png`, its raw RGBA pixels and dimensions use a fixed fake credential, allowing independent QR-decoder validation without exposing a real pairing. The browser smoke also dispatches one mouse down/up on a link to check that browser activation does not interrupt the click.
