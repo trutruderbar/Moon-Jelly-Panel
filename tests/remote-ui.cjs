@@ -132,3 +132,32 @@ test('late pairing reads cannot restore an old QR after rotation or after closin
   assert.equal(t.elements.find(e => e.selector === 'div.remote-qr').innerHTML, '');
   assert.equal(t.clock.jobs.some(j => j.active), false);
 });
+
+function offlinePolicy(enabled = true, host = 'www.youtube.com') {
+  const calls = [], removed = [];
+  const worker = { register: async (url, options) => { calls.push({url, options}); return {}; }, getRegistrations: async () => [
+    { active: {scriptURL:'https://' + host + '/sw.js'}, unregister: async () => removed.push('offline') },
+    { active: {scriptURL:'https://' + host + '/other-worker.js'}, unregister: async () => removed.push('other') },
+  ] };
+  const ctx = vm.createContext({ URL, DOMException, navigator:{serviceWorker:worker}, location:{hostname:host,origin:'https://'+host,href:'https://'+host+'/watch?v=test'} });
+  vm.runInContext(read('ui/js/browser-storage.js').replace('__JELLY_REDUCE_YOUTUBE_CACHE__',String(enabled)),ctx);
+  return {calls, removed, worker};
+}
+test('YouTube reduced-cache policy blocks only its offline shell worker and preserves other registrations', async () => {
+  const t=offlinePolicy();
+  await assert.rejects(t.worker.register('/sw.js?version=1'), {name:'NotSupportedError'});
+  await t.worker.register('/other-worker.js',{scope:'/other/'}); await settle();
+  assert.equal(t.calls.length,1); assert.equal(t.calls[0].url,'/other-worker.js');
+  assert.deepEqual(t.removed,['offline']);
+});
+test('ordinary sites and disabled reduced-cache mode retain their native worker APIs', async () => {
+  for(const t of [offlinePolicy(false),offlinePolicy(true,'example.test'),offlinePolicy(true,'youtube.com.example.test')]) {
+    await t.worker.register('/sw.js'); await settle();
+    assert.equal(t.calls.length,1); assert.deepEqual(t.removed,[]);
+  }
+});
+test('sandboxed service-worker access cannot break the document-start policy', () => {
+  const navigator={}; Object.defineProperty(navigator,'serviceWorker',{get(){throw new DOMException('sandboxed','SecurityError')}});
+  const ctx=vm.createContext({navigator,location:{hostname:'www.youtube.com'}});
+  assert.doesNotThrow(()=>vm.runInContext(read('ui/js/browser-storage.js').replace('__JELLY_REDUCE_YOUTUBE_CACHE__','true'),ctx));
+});

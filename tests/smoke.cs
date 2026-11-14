@@ -194,11 +194,13 @@ namespace JellyPanel
             }
             if (!ready) throw new Exception("offline browser form did not load");
             store.Set("browser.keepAlive", true);
-            napLater.Invoke(form, null); napNow.Invoke(form, null);
+            napLater.Invoke(form, null); await (Task)napNow.Invoke(form, null);
             if (!ReferenceEquals(browser, ytField.GetValue(form))) throw new Exception("retained browser page was destroyed");
             if (Json.Parse(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('draft').value")) as string != "retained form") throw new Exception("retained form state changed");
             await BrowserLayoutChecks(form, browser);
+            await BrowserStorageChecks(form, browser);
             await VideoKeyboardChecks(browser);
+            await BrowserIdleMediaChecks(form, browser);
             await AmbientBeforeRelease(form, browser);
             const string address = "https://127.0.0.1:1/"; // Offline sentinel; no external website is opened.
             browser.CoreWebView2.Navigate(address);
@@ -209,7 +211,7 @@ namespace JellyPanel
             try
             {
                 store.Set("browser.keepAlive", false);
-                napLater.Invoke(form, null); napNow.Invoke(form, null);
+                napLater.Invoke(form, null); await (Task)napNow.Invoke(form, null);
                 if (ytField.GetValue(form) != null) throw new Exception("idle browser was not released after opting out of retention");
                 if (store.GetString("browser.lastUrl", "") != address) throw new Exception("last browser URL was not retained");
                 await (Task)ensure.Invoke(form, null);

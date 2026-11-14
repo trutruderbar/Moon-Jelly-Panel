@@ -189,13 +189,22 @@ namespace JellyPanel
         }
 
         /// <summary>True while the panel has its own YouTube session (queried on the media thread).</summary>
-        public bool HasOwnSession()
+        public bool HasOwnSession(bool playingOnly = false)
         {
             if (mgr == null || !workerAlive) return false;
             return WorkerAsk(() =>
             {
-                try { foreach (var s in mgr.GetSessions()) if (IsSelf(s.SourceAppUserModelId)) return true; }
-                catch { }
+                try
+                {
+                    foreach (var s in mgr.GetSessions())
+                    {
+                        if (!IsSelf(s.SourceAppUserModelId)) continue;
+                        if (!playingOnly) return true;
+                        var playback = s.GetPlaybackInfo();
+                        if (playback == null || playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing || playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing) return true;
+                    }
+                }
+                catch { return playingOnly; }
                 return false;
             });
         }

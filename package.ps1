@@ -55,7 +55,7 @@ try {
             throw "Unexpected user/profile data in archive: $($entry.FullName)"
         }
     }
-    foreach ($required in @('JellyPanel/JellyPanel.exe','JellyPanel/presentmon/PresentMon.exe','JellyPanel/ui/js/browser-video.js','JellyPanel/ui/js/ui/remote.js','JellyPanel/ui/js/vendor/qrcodegen.js','JellyPanel/ui/remote/index.html','JellyPanel/ui/remote/remote.css','JellyPanel/ui/remote/remote.js')) {
+    foreach ($required in @('JellyPanel/JellyPanel.exe','JellyPanel/presentmon/PresentMon.exe','JellyPanel/ui/js/browser-video.js','JellyPanel/ui/js/browser-storage.js','JellyPanel/ui/js/ui/remote.js','JellyPanel/ui/js/vendor/qrcodegen.js','JellyPanel/ui/remote/index.html','JellyPanel/ui/remote/remote.css','JellyPanel/ui/remote/remote.js')) {
         if (-not $archive.GetEntry($required)) { throw "Archive is missing $required" }
     }
     if ($IncludeAmbient -and -not $archive.GetEntry("JellyPanel/extensions/$ambientId/brave-settings.json")) { throw 'Archive is missing Ambient preferences' }

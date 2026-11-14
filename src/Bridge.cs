@@ -99,6 +99,7 @@ namespace JellyPanel
                     if (Json.Str(a, "key") == "net.pingHost") sys.PingHost = Json.Str(a, "value", "1.1.1.1");
                     if (Json.Str(a, "key") == "monitor.fps") sys.WantFps = Json.Bool(a, "value");
                     if (Json.Str(a, "key") == "browser.keepAlive") ApplyBrowserPolicy();
+                    if (Json.Str(a, "key") == "browser.lowDisk") return ChangeBrowserStoragePolicy();
                     return Done;
                 case "store.flush": return saves.Run(() => { store.Flush(); return true; });
 

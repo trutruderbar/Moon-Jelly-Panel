@@ -56,5 +56,45 @@ namespace JellyPanel
             await WaitScript(browser, "Math.abs(document.getElementById('keys-video').currentTime-" + beforeInput.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")<.01", "text input preserves video position");
             Console.WriteLine("Video keyboard passed: trusted Chromium key events seek/play/pause/change speed on a real synthetic video, and text input stays protected.");
         }
+
+        static async Task BrowserIdleMediaChecks(MainForm form, WebView2 browser)
+        {
+            var probe = typeof(MainForm).GetMethod("BrowserHasPlayback", Instance);
+            var c = browser.CoreWebView2;
+            if (await (Task<bool>)probe.Invoke(form, new object[] { browser })) throw new Exception("paused media must be eligible for idle release");
+            await c.ExecuteScriptAsync("const v=document.getElementById('keys-video');v.loop=true;v.currentTime=0;v.play()");
+            await WaitScript(browser, "!document.getElementById('keys-video').paused", "muted top-level video playing");
+            if (!await (Task<bool>)probe.Invoke(form, new object[] { browser })) throw new Exception("playing muted top-level media was not protected");
+            await c.ExecuteScriptAsync("document.getElementById('keys-video').pause()");
+            const string address = "https://frame.jelly.test/player";
+            var environment = (CoreWebView2Environment)typeof(MainForm).GetField("env", Instance).GetValue(form);
+            EventHandler<CoreWebView2WebResourceRequestedEventArgs> serve = (sender, e) =>
+            {
+                if (e.Request.Uri != address) return;
+                var html = "<!doctype html><video id='frame-video' muted autoplay></video><script>const v=document.getElementById('frame-video'),canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;canvas.getContext('2d').fillRect(0,0,100,100);v.srcObject=canvas.captureStream(1);v.play().then(()=>document.documentElement.dataset.ready='yes')</script>";
+                e.Response = environment.CreateWebResourceResponse(new System.IO.MemoryStream(System.Text.Encoding.UTF8.GetBytes(html)), 200, "OK", "Content-Type: text/html");
+            };
+            c.AddWebResourceRequestedFilter(address, CoreWebView2WebResourceContext.Document);
+            c.WebResourceRequested += serve;
+            try
+            {
+                await c.ExecuteScriptAsync("const frame=document.createElement('iframe');frame.name='media-check';frame.src='" + address + "';document.body.appendChild(frame)");
+                CoreWebView2Frame child = null;
+                for (int i = 0; i < 40; i++)
+                {
+                    var frames = (HashSet<CoreWebView2Frame>)typeof(MainForm).GetField("browserFrames", Instance).GetValue(form);
+                    foreach (var frame in frames) if (frame.Name == "media-check") child = frame;
+                    if (child != null && await child.ExecuteScriptAsync("document.documentElement.dataset.ready==='yes'") == "true") break;
+                    await Task.Delay(50);
+                }
+                if (child == null || await child.ExecuteScriptAsync("document.documentElement.dataset.ready==='yes'") != "true") throw new Exception("cross-origin synthetic frame media did not play");
+                if (!await (Task<bool>)probe.Invoke(form, new object[] { browser })) throw new Exception("muted cross-origin media was not protected from idle release");
+                await child.ExecuteScriptAsync("(()=>{const v=document.getElementById('frame-video');v.pause();v.srcObject.getTracks().forEach(t=>t.stop())})()");
+                if (await (Task<bool>)probe.Invoke(form, new object[] { browser })) throw new Exception("paused frame media pinned an idle browser");
+                await c.ExecuteScriptAsync("document.querySelector('iframe[name=media-check]').remove()");
+            }
+            finally { c.WebResourceRequested -= serve; c.RemoveWebResourceRequestedFilter(address, CoreWebView2WebResourceContext.Document); }
+            Console.WriteLine("Browser idle media passed: paused pages can release; active muted video in top-level and cross-origin frames stays protected.");
+        }
     }
 }

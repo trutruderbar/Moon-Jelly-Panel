@@ -147,6 +147,7 @@ export async function openSettings() {
   const remoteCtl = remoteControls();
   const fpsTgl = toggle({ value: store.get('monitor.fps'), onChange: v => store.set('monitor.fps', v) });
   const keepBrowser = toggle({ value: store.get('browser.keepAlive'), onChange: v => store.set('browser.keepAlive', v) });
+  const lowDiskBrowser = toggle({ value: store.get('browser.lowDisk'), onChange: v => store.set('browser.lowDisk', v) });
   // ---- C2 警報門檻
   const tempSeg = segmented({
     options: [{ value: 0, label: '關' }, { value: 80, label: '80°' }, { value: 85, label: '85°' }, { value: 90, label: '90°' }],
@@ -191,7 +192,8 @@ export async function openSettings() {
     row('disk', '磁碟空間警報', diskSeg, '系統碟低於門檻時提醒'),
     h('div.section-title', '監測與瀏覽器'),
     row('gamepad', '遊戲 / 前景程式 FPS', fpsTgl, 'PresentMon 呈現幀率，支援視窗遊戲；需要系統管理員或效能記錄權限，與螢幕 Hz 分開顯示'),
-    row('globe', '保留瀏覽器分頁', keepBrowser, '離開分頁時保留網頁與未送出內容；關閉此選項後，閒置一分鐘會釋放分頁並記住網址'),
+    row('globe', '保留瀏覽器分頁', keepBrowser, '開啟會保留網頁與未送出內容；關閉後，離開且未播放影音達一分鐘會釋放記憶體，只記住網址'),
+    row('disk', '減少 YouTube 離線快取', lowDiskBrowser, '減少 YouTube 網頁離線副本的寫入，下次載入或重新整理套用；需要 YouTube 離線功能時可關閉'),
     h('div.section-title', '手機遙控'),
     row('switchTo', '遙控開關', remoteCtl, '選擇區網介面後開啟遙控，用手機掃描 QR Code 或複製連結；配對有效 12 小時'),
     h('div.section-title', '資料與維護'),

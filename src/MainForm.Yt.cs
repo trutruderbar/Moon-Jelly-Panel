@@ -84,6 +84,7 @@ namespace JellyPanel
             {
                 var address = BrowserPolicy.DesktopUrl(a.Uri);
                 if (address != a.Uri) { a.Cancel = true; c.Navigate(address); return; }
+                Observe(ApplyBrowserWorkerBypass(c, address));
                 SetBrowserInputMode(false);
                 ytLoading = true; PostYtState();
             };
@@ -92,6 +93,8 @@ namespace JellyPanel
             c.WebMessageReceived += OnBrowserMessage;
             c.FrameCreated += (o, a) => BindBrowserFrame(a.Frame);
             await c.AddScriptToExecuteOnDocumentCreatedAsync(YtScript + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-page.js")) + "\n" + File.ReadAllText(Path.Combine(FindUiFolder(), "js", "browser-video.js")));
+            ConfigureBrowserStorage(c);
+            await InstallBrowserStorageScript(c);
             await LoadAmbientExtension(c);
             if (yt != view || view.IsDisposed) return;
             var lastUrl = store.GetString("browser.lastUrl", YtHome);
@@ -113,9 +116,10 @@ namespace JellyPanel
 
         void BindBrowserFrame(CoreWebView2Frame frame)
         {
+            browserFrames.Add(frame);
             frame.WebMessageReceived += OnBrowserMessage;
             frame.FrameCreated += (sender, args) => BindBrowserFrame(args.Frame);
-            frame.Destroyed += (sender, args) => SetBrowserInputMode(false, frame);
+            frame.Destroyed += (sender, args) => { browserFrames.Remove(frame); SetBrowserInputMode(false, frame); };
         }
 
         void RememberBrowserUrl()
@@ -145,6 +149,8 @@ namespace JellyPanel
 
         int ytRadius;
         System.Windows.Forms.Timer ytNap;
+        readonly HashSet<CoreWebView2Frame> browserFrames = new HashSet<CoreWebView2Frame>();
+        bool ytNapping;
 
         void LayoutYt()
         {
@@ -177,29 +183,57 @@ namespace JellyPanel
         }
 
         /// <summary>
-        /// A hidden YouTube page is frozen (no CPU at all) only after a minute with nothing loaded:
-        /// no sound and no paused video that the now-playing card or media keys could resume.
+        /// Release an opted-out idle page after a minute; paused media sessions alone must not pin it.
+        /// Active audio/video, including muted media inside frames, remains alive.
         /// </summary>
         void NapYtLater()
         {
             if (ytNap == null)
             {
                 ytNap = new System.Windows.Forms.Timer { Interval = 60000 };
-                ytNap.Tick += (s, e) => NapYtNow();
+                ytNap.Tick += (s, e) => Observe(NapYtNow());
             }
             ytNap.Stop();
             ytNap.Start();
         }
 
-        void NapYtNow()
+        async Task<bool> BrowserHasPlayback(WebView2 view)
         {
-            if (store.GetBool("browser.keepAlive", true)) { ytNap.Stop(); return; }
-            if (yt == null) { if (ytNap != null) ytNap.Stop(); return; }
-            if (yt.Visible) { ytNap.Stop(); return; }
-            var c = yt.CoreWebView2;
-            if (c != null && (c.IsDocumentPlayingAudio || (media != null && media.HasOwnSession()))) return; // look again next minute
-            ytNap.Stop();
-            DisposeYt(); // 徹底移除第二個 WebView2：視窗樹裡只剩一個，dock 觸控才不會被干擾（WebView2 #5371）
+            const string playing = "Array.from(document.querySelectorAll('video,audio')).some(v=>!v.paused&&!v.ended)";
+            var queries = new List<Task<string>> { view.CoreWebView2.ExecuteScriptAsync(playing) };
+            foreach (var frame in new List<CoreWebView2Frame>(browserFrames)) queries.Add(FramePlaybackStatus(frame, playing));
+            var all = Task.WhenAll(queries);
+            if (await Task.WhenAny(all, Task.Delay(2000)) != all) { Observe(all); return true; }
+            foreach (string result in await all) if (result == "true") return true;
+            return false;
+        }
+
+        async Task<string> FramePlaybackStatus(CoreWebView2Frame frame, string script)
+        {
+            try { return await frame.ExecuteScriptAsync(script); }
+            catch { return browserFrames.Contains(frame) ? "true" : "false"; }
+        }
+
+        async Task NapYtNow()
+        {
+            if (ytNapping) return;
+            if (store.GetBool("browser.keepAlive", true)) { if (ytNap != null) ytNap.Stop(); return; }
+            var view = yt;
+            if (view == null || view.Visible || closing) { if (ytNap != null) ytNap.Stop(); return; }
+            ytNapping = true;
+            try
+            {
+                var c = view.CoreWebView2;
+                var mediaService = media;
+                if (c != null && (c.IsDocumentPlayingAudio || (mediaService != null && await Task.Run(() => mediaService.HasOwnSession(true))) || await BrowserHasPlayback(view))) return;
+                // Visibility/identity can change while the renderer answers. Never close a page the user reopened.
+                if (view != yt || view.IsDisposed || view.Visible || store.GetBool("browser.keepAlive", true) || closing) return;
+                if (c != null && c.IsDocumentPlayingAudio) return;
+                if (ytNap != null) ytNap.Stop();
+                DisposeYt();
+            }
+            catch (Exception ex) { if (view == yt && !view.IsDisposed && !closing) Log.Error("browser-idle-check", ex); }
+            finally { ytNapping = false; }
         }
 
         /// <summary>整個銷毀內嵌瀏覽器（離開分頁一段時間後）。下次進入會自動重建。</summary>
@@ -215,6 +249,10 @@ namespace JellyPanel
             }
             catch (Exception ex) { Log.Error("yt-dispose", ex); }
             yt = null;
+            browserStorageScript = null;
+            browserStorageScriptCore = null;
+            cachePolicyCore = null;
+            browserFrames.Clear();
             ytInit = null;
             ytFull = false;
             ytWanted = false;

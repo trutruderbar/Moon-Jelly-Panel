@@ -17,7 +17,7 @@ namespace JellyPanel
         {
             "theme", "accent", "motion", "calm", "sound", "soundVol", "standby.min", "standby.style", "standby.dim",
             "photos.interval", "photos.shuffle", "viz.style", "pet.name", "pet", "best", "bubbles.total", "monitor.tab",
-            "control.tab", "procs.sort", "net.pingHost", "media.apps", "note.last", "browser.bookmarks", "browser.keepAlive",
+            "control.tab", "procs.sort", "net.pingHost", "media.apps", "note.last", "browser.bookmarks", "browser.keepAlive", "browser.lowDisk",
             "alert.gpuTemp", "alert.mem", "alert.diskGB", "game.auto", "monitor.fps", "play.tab"
         }, StringComparer.Ordinal);
         static readonly HashSet<string> ActionTypes = new HashSet<string>(new[] { "app", "url", "keys", "text", "media", "power", "page", "winmove", "http", "mic" });
@@ -56,7 +56,7 @@ namespace JellyPanel
             {
                 var value = item.Value;
                 JsonValue(value, 0);
-                if (new[] { "calm", "sound", "standby.dim", "photos.shuffle", "browser.keepAlive", "game.auto", "monitor.fps" }.Contains(item.Key))
+                if (new[] { "calm", "sound", "standby.dim", "photos.shuffle", "browser.keepAlive", "browser.lowDisk", "game.auto", "monitor.fps" }.Contains(item.Key))
                     Require(value is bool, item.Key + " 必須是開關值");
                 else if (new[] { "pet", "best" }.Contains(item.Key)) Require(value == null || Json.Obj(value) != null, item.Key + " 格式錯誤");
                 else if (item.Key == "browser.bookmarks")

@@ -37,6 +37,7 @@ namespace JellyPanel
                 Log.Error("startup", ex);
                 MessageBox.Show("Jelly Panel 無法啟動：\n\n" + ex.Message, "Jelly Panel", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+            Log.Shutdown();
             mutex.Dispose();
             if (RestartRequested) System.Diagnostics.Process.Start(Application.ExecutablePath);
         }
@@ -44,16 +45,21 @@ namespace JellyPanel
 
     static class Log
     {
-        static readonly object gate = new object();
-        static string path;
+        static string path, dataDir;
+        static readonly BufferedLog buffer = new BufferedLog(Append);
+        static readonly System.Threading.Timer timer = new System.Threading.Timer(_ => buffer.Flush(), null, 5000, 5000);
 
         public static string DataDir
         {
             get
             {
-                var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JellyPanel");
-                Directory.CreateDirectory(d);
-                return d;
+                if (dataDir == null)
+                {
+                    var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JellyPanel");
+                    Directory.CreateDirectory(d);
+                    dataDir = d;
+                }
+                return dataDir;
             }
         }
 
@@ -61,25 +67,20 @@ namespace JellyPanel
 
         public static void Error(string where, Exception ex)
         {
-            Write("ERROR", where + ": " + (ex == null ? "(null)" : ex.ToString()));
+            Write("ERROR", where + ": " + (ex == null ? "(null)" : ex.ToString()), true);
         }
 
-        static void Write(string level, string msg)
+        static void Write(string level, string msg, bool immediate = false)
         {
-            try
-            {
-                lock (gate)
-                {
-                    if (path == null)
-                    {
-                        path = Path.Combine(DataDir, "log.txt");
-                        var fi = new FileInfo(path);
-                        if (fi.Exists && fi.Length > 2 * 1024 * 1024) fi.Delete();
-                    }
-                    File.AppendAllText(path, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + level + " " + msg + Environment.NewLine);
-                }
-            }
-            catch { }
+            buffer.Write(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + level + " " + msg + Environment.NewLine, immediate);
         }
+        static void Append(string text)
+        {
+            if (path == null) path = Path.Combine(DataDir, "log.txt");
+            var fi = new FileInfo(path);
+            if (fi.Exists && fi.Length > 2 * 1024 * 1024) File.Delete(path);
+            File.AppendAllText(path, text);
+        }
+        public static void Shutdown() { timer.Dispose(); buffer.Flush(); }
     }
 }

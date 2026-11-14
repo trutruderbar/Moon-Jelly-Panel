@@ -27,6 +27,7 @@ const defaults = {
   'media.apps': [],
   'monitor.fps': true,
   'browser.keepAlive': true,
+  'browser.lowDisk': true,
 };
 
 let data = {};

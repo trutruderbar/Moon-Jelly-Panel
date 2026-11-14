@@ -84,7 +84,8 @@ namespace JellyPanel
             }
         }
 
-        public void FlushIfDue() { if ((DateTime.UtcNow - savedAt).TotalSeconds >= 30) Flush(); }
+        // Usage is expendable telemetry; user-authored notes and drawings keep durable saves.
+        public void FlushIfDue() { if ((DateTime.UtcNow - savedAt).TotalMinutes >= 5) Flush(); }
         public void Flush()
         {
             lock (gate)

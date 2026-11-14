@@ -455,6 +455,7 @@ namespace JellyPanel
                 FpsSettings();
                 AmbientSettingsChecks();
                 InputFocusChecks();
+                StorageBufferChecks();
                 Console.WriteLine("Native regressions passed: " + checks + " checks (Windows operations isolated)");
                 return 0;
             }

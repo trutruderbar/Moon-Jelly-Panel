@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -13,7 +14,9 @@ namespace JellyPanel
         readonly object gate = new object();
         Dictionary<string, object> data = new Dictionary<string, object>();
         readonly Timer saveTimer;
-        bool paused;
+        bool paused, dirty;
+        long dirtySince, retryAfter;
+        string committedJson;
 
         public Store()
         {
@@ -30,6 +33,7 @@ namespace JellyPanel
                 }
             }
             catch (Exception ex) { Log.Error("store-load", ex); }
+            committedJson = Json.Serialize(data);
             saveTimer = new Timer(_ => Save(false), null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -67,14 +71,31 @@ namespace JellyPanel
             lock (gate)
             {
                 if (paused) return;
-                if (value == null) data.Remove(key);
-                else data[key] = value;
-                saveTimer.Change(600, Timeout.Infinite);
+                if (value == null) { if (!data.Remove(key)) return; }
+                else
+                {
+                    object previous;
+                    if (data.TryGetValue(key, out previous) && Json.Serialize(previous) == Json.Serialize(value)) return;
+                    data[key] = value;
+                }
+                if (!dirty) dirtySince = Stopwatch.GetTimestamp();
+                dirty = true;
+                ScheduleSave();
             }
         }
 
+        void ScheduleSave()
+        {
+            long now = Stopwatch.GetTimestamp();
+            double elapsed = (now - dirtySince) * 1000.0 / Stopwatch.Frequency;
+            // Batch bursts in memory, but checkpoint continuous changes within 15 seconds.
+            double delay = Math.Min(3000, Math.Max(0, 15000 - elapsed));
+            if (retryAfter > now) delay = Math.Max(delay, (retryAfter - now) * 1000.0 / Stopwatch.Frequency);
+            saveTimer.Change((int)delay, Timeout.Infinite);
+        }
+
         public void PauseWrites() { lock (gate) { paused = true; saveTimer.Change(Timeout.Infinite, Timeout.Infinite); } }
-        public void ResumeWrites() { lock (gate) paused = false; }
+        public void ResumeWrites() { lock (gate) { paused = false; if (dirty) ScheduleSave(); } }
 
         public Dictionary<string, object> All()
         {
@@ -96,11 +117,24 @@ namespace JellyPanel
                 lock (gate)
                 {
                     if (paused) { if (reportFailure) throw new InvalidOperationException("正在還原資料"); return; }
+                    if (!dirty) return;
+                    if (!reportFailure && retryAfter > Stopwatch.GetTimestamp())
+                    {
+                        saveTimer.Change((int)Math.Max(1, (retryAfter - Stopwatch.GetTimestamp()) * 1000.0 / Stopwatch.Frequency), Timeout.Infinite);
+                        return;
+                    }
                     var json = Json.Serialize(data);
-                    DataFiles.WriteText(path, json);
+                    if (json != committedJson) { DataFiles.WriteText(path, json); committedJson = json; }
+                    dirty = false;
+                    retryAfter = 0;
                 }
             }
-            catch (Exception ex) { Log.Error("store-save", ex); if (reportFailure) throw; }
+            catch (Exception ex)
+            {
+                Log.Error("store-save", ex);
+                lock (gate) { if (dirty && !paused) { retryAfter = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 15; saveTimer.Change(15000, Timeout.Infinite); } }
+                if (reportFailure) throw;
+            }
         }
     }
 }
