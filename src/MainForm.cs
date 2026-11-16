@@ -44,7 +44,7 @@ namespace JellyPanel
         IntPtr prevForeground, lastExternal;
 
         Rectangle ytRect;
-        bool ytWanted, ytFull, ytLoading;
+        bool ytWanted, ytFull;
 
         public MainForm()
         {
@@ -438,6 +438,11 @@ namespace JellyPanel
                 work = shell.Run(() => shell.Image(val, size, false));
             else if (kind == "app" && q.TryGetValue("id", out val) && val.Length > 0)
                 work = shell.Run(() => shell.Image("shell:AppsFolder\\" + val, size, false));
+            else if (kind == "favicon" && q.TryGetValue("t", out val))
+            {
+                var tab = tabs.FirstOrDefault(t => t.Id.ToString() == val);
+                work = Task.FromResult(tab == null ? null : tab.Icon);
+            }
             else if (kind == "thumb" && q.TryGetValue("k", out val) && album.Resolve(val) != null)
             {
                 var full = album.Resolve(val);

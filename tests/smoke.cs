@@ -198,6 +198,7 @@ namespace JellyPanel
             if (!ReferenceEquals(browser, ytField.GetValue(form))) throw new Exception("retained browser page was destroyed");
             if (Json.Parse(await browser.CoreWebView2.ExecuteScriptAsync("document.getElementById('draft').value")) as string != "retained form") throw new Exception("retained form state changed");
             await BrowserLayoutChecks(form, browser);
+            await BrowserTabChecks(form, browser);
             await BrowserStorageChecks(form, browser);
             await VideoKeyboardChecks(browser);
             await BrowserIdleMediaChecks(form, browser);

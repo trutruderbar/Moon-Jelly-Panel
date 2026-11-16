@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Text;
@@ -82,6 +83,110 @@ namespace JellyPanel
             <ytd-backstage-image-renderer><div id='image-container'><img id='post-image' alt='Large post image fixture' src='data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22500%22%20height=%222000%22%3E%3Crect%20width=%22500%22%20height=%222000%22%20fill=%22%23ee88aa%22/%3E%3C/svg%3E'></div></ytd-backstage-image-renderer>
             <div id='comments'><div>Nested comments scroll fixture</div></div><div id='feed'>Long feed scroll fixture</div>
         </body></html>";
+
+        /// <summary>
+        /// Tabs: a new tab shows the start page without a view, typed addresses get their own view, switching
+        /// keeps the previous page alive (hidden and disabled), closing can be undone, and tabs are saved.
+        /// </summary>
+        static async Task BrowserTabChecks(MainForm form, WebView2 first)
+        {
+            var command = typeof(MainForm).GetMethod("BrowserCommand", Instance);
+            Func<string, Dictionary<string, object>, Task> run = (cmd, args) => (Task)command.Invoke(form, new object[] { cmd, args ?? new Dictionary<string, object>() });
+            var ytField = typeof(MainForm).GetField("yt", Instance);
+            var tabs = (List<BrowserTab>)typeof(MainForm).GetField("tabs", Instance).GetValue(form);
+            var closed = (List<Dictionary<string, object>>)typeof(MainForm).GetField("closedTabs", Instance).GetValue(form);
+            var store = (Store)typeof(MainForm).GetField("store", Instance).GetValue(form);
+            var web = (WebView2)typeof(MainForm).GetField("web", Instance).GetValue(form);
+            if (tabs.Count != 1 || ytField.GetValue(form) != first) throw new Exception("browser did not start with one restored tab");
+            await first.CoreWebView2.ExecuteScriptAsync("window.__jellyTab = 'kept'");
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{await(await import('./js/core/router.js')).go('youtube')})()");
+            await run("yt.tabNew", null);
+            if (tabs.Count != 2 || ytField.GetValue(form) != null) throw new Exception("a new tab did not open on the start page");
+            if (first.Visible || first.Enabled) throw new Exception("background tab view was left visible or enabled");
+            await WaitScript(web, "document.querySelectorAll('.br-tab').length===2 && document.querySelector('.br-tab.on .tab-title').textContent==='新分頁' && document.querySelector('.yt-frame').classList.contains('blank') && document.querySelectorAll('.start-tile').length>=3", "tab strip and start page");
+            await Task.Delay(400);
+            using (var image = File.Create(Path.Combine(Log.Root, "browser-tabs-start.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.br-bar .jbtn[title=\"更多\"]').click()");
+            await WaitScript(web, "document.querySelectorAll('.br-menu-item').length>=5 && document.querySelectorAll('.br-menu-item[disabled]').length>=2", "browser menu");
+            await Task.Delay(600);
+            using (var image = File.Create(Path.Combine(Log.Root, "browser-menu.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('.sheet-head .jbtn').click()");
+            await WaitScript(web, "!document.querySelector('.scrim')", "browser menu closed");
+
+            const string second = "https://127.0.0.1:1/second-tab"; // Offline sentinel; no website is contacted.
+            await run("yt.nav", new Dictionary<string, object> { { "action", "url" }, { "url", second } });
+            WebView2 view = null;
+            for (int i = 0; i < 160; i++)
+            {
+                view = (WebView2)ytField.GetValue(form);
+                if (view != null && view.CoreWebView2 != null && view.CoreWebView2.Source == second) break;
+                await Task.Delay(50);
+            }
+            if (view == null || view == first || view.CoreWebView2 == null || view.CoreWebView2.Source != second) throw new Exception("the start page did not open the typed address in its own view");
+            await WaitScript(web, "document.querySelector('.omni-host').textContent==='127.0.0.1' && !document.querySelector('.yt-frame').classList.contains('blank')", "address bar shows the new tab's host");
+            using (var image = File.Create(Path.Combine(Log.Root, "browser-tabs-two.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+
+            // Favicon, title and sound state. The tab is muted before its quiet tone starts, so nothing reaches the speakers.
+            const string fixture = "https://tab-fixture.test/page";
+            var environment = (CoreWebView2Environment)typeof(MainForm).GetField("env", Instance).GetValue(form);
+            EventHandler<CoreWebView2WebResourceRequestedEventArgs> serve = (s, e) =>
+            {
+                if (e.Request.Uri != fixture) return;
+                var html = "<!doctype html><title>Tab fixture</title><link rel='icon' href='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='><body>tab fixture</body>";
+                e.Response = environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK", "Content-Type: text/html; charset=utf-8");
+            };
+            view.CoreWebView2.AddWebResourceRequestedFilter("https://tab-fixture.test/*", CoreWebView2WebResourceContext.All);
+            view.CoreWebView2.WebResourceRequested += serve;
+            try
+            {
+                await run("yt.tabMute", new Dictionary<string, object> { { "id", tabs[1].Id }, { "on", true } });
+                if (!view.CoreWebView2.IsMuted) throw new Exception("muting a tab did not mute its view");
+                await run("yt.nav", new Dictionary<string, object> { { "action", "url" }, { "url", fixture } });
+                await WaitScript(view, "document.title==='Tab fixture'", "tab fixture page");
+                await view.CoreWebView2.ExecuteScriptAsync("(()=>{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=.01;o.connect(g).connect(a.destination);o.start();window.__tone=[a,o]})()");
+                for (int i = 0; i < 100 && !(tabs[1].Audible && tabs[1].Icon != null); i++) await Task.Delay(50);
+                if (tabs[1].Icon == null) throw new Exception("tab favicon was not captured");
+                if (!tabs[1].Audible) throw new Exception("a playing tab was not marked as playing sound");
+                Exception tabUi = null;
+                try { await WaitScript(web, "(()=>{const t=document.querySelector('.br-tab.on'),img=t.querySelector('.tab-ic img');return t.classList.contains('muted')&&getComputedStyle(t.querySelector('.tab-sound')).display!=='none'&&t.querySelector('.tab-title').textContent==='Tab fixture'&&!!img&&img.complete&&img.naturalWidth>0&&document.querySelector('.omni-host').textContent==='tab-fixture.test'})()", "tab favicon, title and muted sound button"); }
+                catch (Exception ex) { tabUi = ex; }
+                if (tabUi != null) throw new Exception(tabUi.Message + ": " + await web.CoreWebView2.ExecuteScriptAsync("(()=>{const t=document.querySelector('.br-tab.on'),img=t&&t.querySelector('.tab-ic img');return {cls:t&&t.className,title:t&&t.querySelector('.tab-title').textContent,sound:t&&getComputedStyle(t.querySelector('.tab-sound')).display,img:img&&img.src,complete:img&&img.complete,w:img&&img.naturalWidth,host:document.querySelector('.omni-host').textContent}})()"));
+                await view.CoreWebView2.ExecuteScriptAsync("window.__tone[1].stop();window.__tone[0].close()");
+                await run("yt.tabMute", new Dictionary<string, object> { { "id", tabs[1].Id }, { "on", false } });
+                view.CoreWebView2.Navigate(second);
+                for (int i = 0; i < 160 && view.CoreWebView2.Source != second; i++) await Task.Delay(50);
+            }
+            finally
+            {
+                view.CoreWebView2.WebResourceRequested -= serve;
+                view.CoreWebView2.RemoveWebResourceRequestedFilter("https://tab-fixture.test/*", CoreWebView2WebResourceContext.All);
+            }
+
+            await run("yt.tabSelect", new Dictionary<string, object> { { "id", tabs[0].Id } });
+            if (ytField.GetValue(form) != first) throw new Exception("selecting the first tab did not show its view");
+            if (view.Visible || view.Enabled) throw new Exception("the second tab stayed visible or enabled in the background");
+            if (Json.Parse(await first.CoreWebView2.ExecuteScriptAsync("window.__jellyTab")) as string != "kept") throw new Exception("switching tabs reloaded the first page");
+            var saved = Json.List(new Dictionary<string, object> { { "t", store.Get("browser.tabs") } }, "t");
+            if (saved.Count != 2 || Json.Str(Json.Obj(saved[1]), "u") != second) throw new Exception("open tabs were not saved");
+
+            int secondId = tabs[1].Id;
+            await run("yt.tabClose", new Dictionary<string, object> { { "id", secondId } });
+            if (tabs.Count != 1 || !view.IsDisposed || closed.Count == 0 || Json.Str(closed[0], "u") != second) throw new Exception("closing a tab did not release it and remember it");
+            await run("yt.tabReopen", new Dictionary<string, object> { { "index", 0 } });
+            if (tabs.Count != 2 || tabs[1].Url != second || closed.Count != 0) throw new Exception("a closed tab could not be reopened");
+            await run("yt.tabClose", new Dictionary<string, object> { { "id", tabs[1].Id } });
+            if (tabs.Count != 1 || ytField.GetValue(form) != first) throw new Exception("closing the active tab did not return to its neighbour");
+            for (int i = 0; i < 8; i++) await run("yt.tabNew", null); // Overflowing strip: the active tab and + stay reachable.
+            await WaitScript(web, "(()=>{const s=document.querySelector('.br-strip').getBoundingClientRect(),a=document.querySelector('.br-tab.on').getBoundingClientRect(),n=document.querySelector('.br-new').getBoundingClientRect();return document.querySelectorAll('.br-tab').length===9&&a.left>=s.left-1&&a.right<=n.left+1&&n.right<=s.right+1})()", "overflowing tab strip keeps the active tab and + visible");
+            using (var image = File.Create(Path.Combine(Log.Root, "browser-tabs-many.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            await run("yt.tabCloseOthers", new Dictionary<string, object> { { "id", tabs[0].Id } });
+            if (tabs.Count != 1 || ytField.GetValue(form) != first || closed.Count != 1) throw new Exception("closing other tabs did not return to the first page (new tabs are not kept as closed)");
+            await web.CoreWebView2.ExecuteScriptAsync("(async()=>{await(await import('./js/core/router.js')).go('home')})()");
+            var shown = typeof(MainForm).GetField("browserShown", Instance);
+            for (int i = 0; i < 100 && (bool)shown.GetValue(form); i++) await Task.Delay(50);
+            if ((bool)shown.GetValue(form) || first.Visible) throw new Exception("leaving the browser page did not hide the tabs");
+            Console.WriteLine("Browser tabs passed: start page, own view per tab, favicon/title/mute and sound state, background page kept, close/reopen, overflowing strip, saved tab list.");
+        }
 
         static async Task BrowserLayoutChecks(MainForm form, WebView2 browser)
         {

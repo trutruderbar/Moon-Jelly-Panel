@@ -259,14 +259,24 @@ export function sheet({ title = '', body, wide = false, onClose, head } = {}) {
   return { el: panel, body: content, close };
 }
 
-export function toast(text, ic = 'sparkle', ms = 2200) {
+/** Short notice at the top. `action` ({ label, run }) adds one button, e.g. 復原. */
+export function toast(text, ic = 'sparkle', ms = 2200, action = null) {
   const t = h('div.toast', h('div.ti', { html: icon(ic) }), h('span', text));
-  document.getElementById('toasts').appendChild(t);
-  popIn(t);
-  setTimeout(() => {
+  let gone = false;
+  const dismiss = () => {
+    if (gone) return;
+    gone = true;
     const a = t.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px) scale(.9)' }], { duration: 220 });
     a.onfinish = () => t.remove();
-  }, ms);
+  };
+  if (action) {
+    const b = h('button.toast-act', action.label);
+    b.addEventListener('click', () => { dismiss(); action.run(); });
+    t.append(b);
+  }
+  document.getElementById('toasts').appendChild(t);
+  popIn(t);
+  setTimeout(dismiss, ms);
 }
 
 export function confirmSheet({ title, text, ok = '確定', danger = false }) {

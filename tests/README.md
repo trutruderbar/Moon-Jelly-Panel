@@ -20,6 +20,8 @@ This compiles the real host with a temporary logging/data root and opens an invi
 
 These checks do not replace device tests for physical touch, mixed-DPI monitors, mobile LAN access, media-app interoperability or actual sleep/resume.
 
+Browser tab checks open a start-page tab without a WebView, load a typed offline address into its own view, show a fixture favicon, title and sound state (the tab is muted before a quiet tone starts, so nothing is audible), switch back to confirm the first page was kept (hidden and disabled, not reloaded), close and reopen a tab, overflow the strip with nine tabs, and verify the saved tab list. They capture the start page, the toolbar with two tabs, the browser menu and the overflowing strip for visual review.
+
 Browser keyboard checks cover mouse/touch activation messages, editing and modifier guards, YouTube passthrough, visible video selection and live/discontinuous seek ranges. The WebView2 helper records only its own generated canvas into a temporary video, then dispatches trusted Chromium keyboard events to verify seeking, playback, speed and text-field protection. No microphone or screen capture is used.
 
 To test first-use installation from a bundled Ambient package, with the locally supplied settings export and the extension installed in Brave:

@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.6.0.0 — 2026-11-16
+
+- Add browser tabs (up to 12). Each loaded tab has its own WebView2; switching only hides and disables the previous view, so its page, form state and playback continue. Links and pop-ups that open a new window become a tab next to their opener (with `window.opener` preserved); `window.close()` closes that tab. Closing remembers the last ten tabs for reopening, and the open tabs (address and title only) are restored lazily after a restart. They are kept in settings, never in backups.
+- Redesign the browser page into two clear rows. The tab strip shows favicon, title, loading and sound state, with a close button and a sticky "+" that stays visible when the strip scrolls. Long-press a tab to duplicate, mute or close other tabs. Closing shows an undo toast. The address bar shows a lock and the host with a dimmed path (Google searches show the query), turns into a field when tapped, and has a bookmark star plus a loading bar; reload becomes stop while loading. Rarely used actions (reopen, duplicate, bookmarks, Ambient settings, close others) moved into a "⋯" menu, and Ambient settings now open in their own tab.
+- A new tab shows a start page instead of an empty view: a large search field, bookmark tiles (long-press to edit) and recently closed tabs. Bookmark chips no longer crowd the toolbar.
+- Idle release (when "keep browser" is off) now covers all tabs: it waits until no tab plays audio or video, then releases every view while keeping the tab list. Only the visible tab receives keyboard focus requests; background pages cannot pull focus. Cache-policy scripts and service-worker bypass are tracked per tab.
+
+Validation: both real-WebView2 smoke modes pass, including new tab checks (start page without a view, typed address in its own view, favicon, title, mute and sound indicator on an offline fixture, background page kept when switching, close/reopen, overflowing strip, saved tab list) and screenshots of the start page, toolbar, menu and overflow. The JavaScript unit suite was not run because Node.js is not installed on this machine; it does not cover the browser page itself. Real pop-up sign-ins and favicons of live sites still need a check on the device.
+
 ## 1.5.3.0 — 2026-11-15
 
 - Batch changed settings in memory after three quiet seconds, with a fifteen-second checkpoint during continuous changes. Skip identical values and snapshots reverted to the last commit. Preserve pending changes after failure, back off automatic retries, and re-arm paused writes after restore cancellation. Explicit close/backup flushes retain durable completion.
