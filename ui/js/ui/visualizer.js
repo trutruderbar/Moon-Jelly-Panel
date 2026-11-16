@@ -9,10 +9,10 @@ export function visualizer(canvas, { style = 'bars', mirror = false, ringInset =
   const st = fitCanvas(canvas);
   const sm = new Float32Array(N), peak = new Float32Array(N), pv = new Float32Array(N);
   const wave = new Float32Array(128);
-  let bass = 0, rms = 0, rot = 0, stop = null, unsub = null, colors = null, visible = false;
+  let bass = 0, rms = 0, rot = 0, stop = null, unsub = null, colors = null, visible = false, enabled = true;
 
   const readColors = () => { colors = { a: cssVar('--accent'), b: cssVar('--accent-2'), ink: cssVar('--ink-3') }; };
-  live.on('theme', () => { colors = null; });
+  const offTheme = live.on('theme', () => { colors = null; });
 
   const frame = (dt) => {
     if (document.hidden) return;
@@ -177,20 +177,22 @@ export function visualizer(canvas, { style = 'bars', mirror = false, ringInset =
     ctx.fill();
   }
 
-  const io = new IntersectionObserver((ents) => {
-    visible = ents[0].isIntersecting;
-    if (visible) {
+  const sync = () => {
+    if (visible && enabled) {
       if (!stop) { stop = loop(frame); holdSmooth(true); }
       if (!unsub) unsub = bridge.subscribe('spectrum');
     } else {
       if (stop) { stop(); stop = null; holdSmooth(false); }
       if (unsub) { unsub(); unsub = null; }
     }
-  });
+  };
+  const io = new IntersectionObserver((ents) => { visible = ents[0].isIntersecting; sync(); });
   io.observe(canvas);
 
   return {
     setStyle(s) { style = s; },
+    setActive(on) { enabled = !!on; sync(); },
+    dispose() { enabled = false; sync(); io.disconnect(); st.dispose(); offTheme(); },
     get bass() { return bass; },
     get rms() { return rms; },
   };

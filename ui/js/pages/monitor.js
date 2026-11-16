@@ -7,11 +7,10 @@ import { popIn, wobble } from '../core/spring.js';
 import * as bridge from '../core/bridge.js';
 import { segmented, sheet, holdButton, toast, emptyState, bar } from '../ui/components.js';
 import { spark, ringSvg, setRing } from '../ui/chart.js';
-import { visualizer } from '../ui/visualizer.js';
 import { appsPane } from './monitor.apps.js';
 import { fpsView } from '../ui/fps.js';
 
-let root, panes = {}, tab, subs = { procs: null, ping: null, meters: null };
+let root, panes = {}, tab, subs = { procs: null, ping: null };
 
 // ================================================================ overview
 
@@ -262,66 +261,18 @@ function overview() {
   return el;
 }
 
-// ================================================================ audio
-
-function audioPane() {
-  const canvas = h('canvas.viz-canvas');
-  const viz = visualizer(canvas, { style: store.get('viz.style') });
-  const styles = segmented({
-    options: [{ value: 'bars', icon: 'bars', title: '柱狀' }, { value: 'wave', icon: 'wave', title: '波形' }, { value: 'ring', icon: 'ring', title: '環形' }, { value: 'blob', icon: 'blob', title: '果凍' }],
-    value: store.get('viz.style'), small: true,
-    onChange: (v) => { store.set('viz.style', v); viz.setStyle(v); },
-  });
-  const vuL = h('div.vu', h('i'), h('b'));
-  const vuR = h('div.vu', h('i'), h('b'));
-  const apps = h('div.lvl-list.scroll-y');
-  const el = h('div.audio-pane',
-    h('div.card.viz-card', h('div.card-title', h('span', { html: icon('wave') }), h('span', '系統音浪'), h('span.sp'), styles), canvas),
-    h('div.card.vu-card', h('div.card-title', h('span', { html: icon('volume') }), h('span', '左 / 右聲道')), h('div.vu-pair', vuL, vuR), h('div.vu-lab', h('span', 'L'), h('span', 'R'))),
-    h('div.card.lvl-card', h('div.card-title', h('span', { html: icon('apps') }), h('span', '各程式音量')), apps));
-  const peaks = { l: 0, r: 0, lv: 0, rv: 0 };
-  let sessions = [], sv = -1;
-  const loadSessions = async () => {
-    try { sessions = await bridge.call('audio.sessions'); } catch { sessions = []; }
-    apps.replaceChildren(...sessions.map((s) => h('div.lvl-row', { dataset: { key: s.key } },
-      s.path ? h('img.app-ic.sm', { src: `https://img.jellypanel/icon?s=48&p=${encodeURIComponent(s.path)}` }) : h('span.app-ic.sm.sysic', { html: icon('volume') }),
-      h('span.ellipsis.lvl-name', s.name), h('div.lvl-bar', h('i')))));
-    if (!sessions.length) apps.replaceChildren(emptyState('目前沒有程式在發出聲音'));
-  };
-  el.onMeters = (m) => {
-    for (const side of ['l', 'r']) {
-      const v = m[side];
-      peaks[side + 'v'] = v > peaks[side + 'v'] ? v : peaks[side + 'v'] * 0.86;
-      if (v >= peaks[side]) peaks[side] = v; else peaks[side] = Math.max(0, peaks[side] - 0.012);
-    }
-    vuL.firstChild.style.height = peaks.lv * 100 + '%';
-    vuR.firstChild.style.height = peaks.rv * 100 + '%';
-    vuL.lastChild.style.bottom = peaks.l * 100 + '%';
-    vuR.lastChild.style.bottom = peaks.r * 100 + '%';
-    if (m.sv !== sv) { sv = m.sv; loadSessions(); }
-    for (const row of apps.children) {
-      const k = row.dataset.key;
-      if (k && m.s[k] !== undefined) row.querySelector('.lvl-bar i').style.width = Math.min(100, m.s[k] * 110) + '%';
-    }
-  };
-  el.refresh = loadSessions;
-  void viz;
-  return el;
-}
-
 // ================================================================ page
 
 function setTab(t) {
-  tab = t;
-  store.set('monitor.tab', t);
-  for (const k in panes) panes[k].classList.toggle('hidden', k !== t);
-  popIn(panes[t]);
+  tab = t === 'apps' ? 'apps' : 'overview';
+  store.set('monitor.tab', tab);
+  for (const k in panes) panes[k].classList.toggle('hidden', k !== tab);
+  popIn(panes[tab]);
   syncSubs();
-  if (t === 'audio') panes.audio.refresh();
 }
 
 function syncSubs() {
-  const want = { procs: tab === 'apps', ping: tab === 'overview', meters: tab === 'audio' };
+  const want = { procs: tab === 'apps', ping: tab === 'overview' };
   for (const k in want) {
     if (want[k] && !subs[k] && root.classList.contains('on')) subs[k] = bridge.subscribe(k);
     if ((!want[k] || !root.classList.contains('on')) && subs[k]) { subs[k](); subs[k] = null; }
@@ -332,24 +283,22 @@ export default {
   mount(el) {
     root = el;
     el.classList.add('monitor-page');
-    tab = store.get('monitor.tab');
+    tab = store.get('monitor.tab') === 'apps' ? 'apps' : 'overview';
     const seg = segmented({
-      options: [{ value: 'overview', label: '總覽', icon: 'pulse' }, { value: 'apps', label: '程式', icon: 'apps' }, { value: 'audio', label: '音浪', icon: 'wave' }],
+      options: [{ value: 'overview', label: '總覽', icon: 'pulse' }, { value: 'apps', label: '程式', icon: 'apps' }],
       value: tab, onChange: setTab,
     });
-    panes = { overview: overview(), apps: appsPane(), audio: audioPane() };
-    el.append(h('div.page-head', seg), h('div.mon-body', panes.overview, panes.apps, panes.audio));
+    panes = { overview: overview(), apps: appsPane() };
+    el.append(h('div.page-head', seg), h('div.mon-body', panes.overview, panes.apps));
     for (const k in panes) panes[k].classList.toggle('hidden', k !== tab);
     const onStats = throttle((s) => { if (tab === 'overview' && root.classList.contains('on')) panes.overview.update(s); }, 300);
     live.on('stats', onStats);
     if (live.stats) panes.overview.update(live.stats);
     live.on('procs', (p) => { if (tab === 'apps') panes.apps.update(p); });
-    live.on('meters', (m) => { if (tab === 'audio') panes.audio.onMeters(m); });
   },
   show() {
     setTimeout(syncSubs, 0);
     if (live.stats) panes.overview.update(live.stats);
-    if (tab === 'audio') panes.audio.refresh();
   },
   hide() {
     for (const k in subs) if (subs[k]) { subs[k](); subs[k] = null; }

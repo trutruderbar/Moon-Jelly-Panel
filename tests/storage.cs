@@ -16,6 +16,9 @@ namespace JellyPanel
             Check(!BrowserStoragePolicy.OfflineWorker("chrome-extension://paponcgjfojgemddooebbgniglhkajkj/sw.js") && !BrowserStoragePolicy.Youtube("invalid"), "extension workers and invalid URLs must not be blocked");
             var preferences = BackupPackage.Parse(BackupPackage.Create(new Dictionary<string, object> { { "browser.lowDisk", false } }, new List<object>(), null));
             Check(preferences.Settings.ContainsKey("browser.lowDisk") && !Json.Bool(preferences.Settings, "browser.lowDisk"), "the normal-cache opt-out must survive portable backup and restore");
+            var music = BackupPackage.Parse(BackupPackage.Create(new Dictionary<string, object> { { "media.tab", "audio" }, { "viz.style", "ring" } }, new List<object>(), null));
+            Check(Json.Str(music.Settings, "media.tab") == "audio" && Json.Str(music.Settings, "viz.style") == "ring", "music mode and visual style must survive portable backup and restore");
+            Throws<InvalidDataException>(() => BackupPackage.Parse(BackupPackage.Create(new Dictionary<string, object> { { "media.tab", new object[0] } }, new List<object>(), null)), "music mode must be a string preference");
             Throws<InvalidDataException>(() => BackupPackage.Parse(BackupPackage.Create(new Dictionary<string, object> { { "browser.lowDisk", "false" } }, new List<object>(), null)), "imported cache policy must be a boolean");
             var writes = new List<string>();
             var log = new BufferedLog(text => writes.Add(text));

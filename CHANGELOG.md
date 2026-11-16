@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.6.1.0 — 2026-11-16
+
+- Move the sound visualizer from Monitor to Music. Monitor now contains Overview and Apps; migrate the old audio-tab preference and preserve the visual style. Include the music view preference in portable backups.
+- Redesign Music with Player and Sound views, a shared media-source selector, cover art, readable track information, progress, playback/shuffle/repeat controls and the selected app's volume. Use stacked cover and controls in portrait, and compact controls in short windows. Clear old artwork and playback state when the session ends.
+- Give Sound a larger plot, four labelled styles, stereo level meters, per-app signal levels and a persistent mini player. It works without a media session and describes levels as signal strength, not volume settings. Stop inactive visualizers/meters immediately on tab changes and release page polling/feeds on navigation; ignore audio-session replies from an older visit.
+
+Validation: 55 JavaScript tests and 247 native checks; both real-WebView2 smoke modes, including isolated music command routing, signal meters, saved styles, ended-session cleanup, feed release, 480×360 / 1280×800 / 1080×1920 layouts and night-theme screenshots. Existing browser-tab, Ambient preference, keyboard, storage, dock, remote, backup and persistence checks remain passing. Physical touch and individual music-app compatibility still depend on the device/app.
+
 ## 1.6.0.0 — 2026-11-16
 
 - Add browser tabs (up to 12). Each loaded tab has its own WebView2; switching only hides and disables the previous view, so its page, form state and playback continue. Links and pop-ups that open a new window become a tab next to their opener (with `window.opener` preserved); `window.close()` closes that tab. Closing remembers the last ten tabs for reopening, and the open tabs (address and title only) are restored lazily after a restart. They are kept in settings, never in backups.

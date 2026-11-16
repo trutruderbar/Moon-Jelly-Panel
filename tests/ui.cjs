@@ -616,6 +616,51 @@ function settingsContext() {
   return { ctx, calls, flushers, timers, store: vm.runInContext('store', ctx) };
 }
 
+test('old monitor audio selection migrates to music without overriding a saved music mode', async () => {
+  const t = settingsContext();
+  t.store.init({ 'monitor.tab': 'audio', 'viz.style': 'ring' });
+  assert.equal(t.store.get('monitor.tab'), 'overview');
+  assert.equal(t.store.get('media.tab'), 'audio');
+  assert.equal(t.store.get('viz.style'), 'ring');
+  await t.store.flush();
+  assert.deepEqual(t.calls.filter(c => c[0] === 'store.set').map(c => c[1].key).sort(), ['media.tab', 'monitor.tab']);
+  t.store.init({ 'monitor.tab': 'audio', 'media.tab': 'player' });
+  assert.equal(t.store.get('media.tab'), 'player');
+  t.store.init({});
+  assert.equal(t.store.get('media.tab'), 'player');
+});
+
+test('visualizer explicitly stops hidden-mode feeds and animation and releases observers on disposal', () => {
+  let observer, loops = 0, feeds = 0, smooth = 0, observers = 0, canvases = 0, themes = 0;
+  const ctx = vm.createContext({
+    Float32Array,
+    fitCanvas: () => ({ dispose() { canvases++; } }),
+    loop: () => { loops++; return () => loops--; },
+    holdSmooth: on => { smooth += on ? 1 : -1; },
+    live: { on: () => { themes++; return () => themes--; } },
+    bridge: { subscribe: topic => { assert.equal(topic, 'spectrum'); feeds++; return () => feeds--; } },
+    IntersectionObserver: class {
+      constructor(callback) { observer = callback; observers++; }
+      observe() {}
+      disconnect() { observers--; }
+    },
+  });
+  vm.runInContext(script('ui/js/ui/visualizer.js'), ctx);
+  const viz = vm.runInContext('visualizer({})', ctx);
+  viz.setActive(false);
+  observer([{ isIntersecting: true }]);
+  assert.deepEqual([loops, feeds, smooth], [0, 0, 0]);
+  viz.setActive(true); viz.setActive(true);
+  assert.deepEqual([loops, feeds, smooth], [1, 1, 1]);
+  viz.setActive(false);
+  assert.deepEqual([loops, feeds, smooth], [0, 0, 0]);
+  viz.setActive(true);
+  observer([{ isIntersecting: false }]);
+  assert.deepEqual([loops, feeds, smooth], [0, 0, 0]);
+  viz.dispose();
+  assert.deepEqual([observers, canvases, themes], [0, 1, 0]);
+});
+
 test('settings flush sends unsent edits and awaits durable storage', async () => {
   const t = settingsContext();
   t.store.init({});

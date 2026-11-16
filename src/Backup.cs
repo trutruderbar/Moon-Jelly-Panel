@@ -17,7 +17,7 @@ namespace JellyPanel
         {
             "theme", "accent", "motion", "calm", "sound", "soundVol", "standby.min", "standby.style", "standby.dim",
             "photos.interval", "photos.shuffle", "viz.style", "pet.name", "pet", "best", "bubbles.total", "monitor.tab",
-            "control.tab", "procs.sort", "net.pingHost", "media.apps", "note.last", "browser.bookmarks", "browser.keepAlive", "browser.lowDisk",
+            "control.tab", "media.tab", "procs.sort", "net.pingHost", "media.apps", "note.last", "browser.bookmarks", "browser.keepAlive", "browser.lowDisk",
             "alert.gpuTemp", "alert.mem", "alert.diskGB", "game.auto", "monitor.fps", "play.tab"
         }, StringComparer.Ordinal);
         static readonly HashSet<string> ActionTypes = new HashSet<string>(new[] { "app", "url", "keys", "text", "media", "power", "page", "winmove", "http", "mic" });
@@ -71,7 +71,7 @@ namespace JellyPanel
                     }
                 }
                 else if (item.Key == "media.apps") Require(ArrayValue(value) && ((IEnumerable)value).Cast<object>().All(v => v is string && ((string)v).Length <= 512), "媒體程式清單格式錯誤");
-                else if (new[] { "theme", "accent", "standby.style", "viz.style", "pet.name", "monitor.tab", "control.tab", "procs.sort", "net.pingHost", "note.last", "play.tab" }.Contains(item.Key))
+                else if (new[] { "theme", "accent", "standby.style", "viz.style", "pet.name", "monitor.tab", "control.tab", "media.tab", "procs.sort", "net.pingHost", "note.last", "play.tab" }.Contains(item.Key))
                     Require(value == null || value is string && ((string)value).Length <= 512, item.Key + " 格式錯誤");
                 else
                 {

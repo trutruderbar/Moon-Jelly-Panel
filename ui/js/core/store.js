@@ -15,6 +15,7 @@ const defaults = {
   'photos.interval': 8,
   'photos.shuffle': true,
   'viz.style': 'bars',
+  'media.tab': 'player',
   'pet.name': '噗噗',
   pet: null,
   deck: null,
@@ -39,6 +40,10 @@ let revision = 0;
 export const store = {
   init(settings) {
     data = { ...(settings || {}) };
+    if (data['monitor.tab'] === 'audio') {
+      this.set('monitor.tab', 'overview');
+      if (!['player', 'audio'].includes(data['media.tab'])) this.set('media.tab', 'audio');
+    }
   },
   get(k) {
     const v = k in data ? data[k] : defaults[k];

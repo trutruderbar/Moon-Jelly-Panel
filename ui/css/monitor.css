@@ -102,22 +102,3 @@
 .app-chart { width: 100%; height: 140px; margin: 12px 0; }
 .app-actions { flex-wrap: wrap; }
 .app-actions .sp { flex: 1; }
-
-/* audio */
-.audio-pane { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) clamp(130px, 11vw, 170px) clamp(260px, 22vw, 380px); }
-.viz-card { display: flex; flex-direction: column; gap: 10px; }
-.viz-canvas { flex: 1; min-height: 0; width: 100%; }
-.vu-card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.vu-pair { flex: 1; min-height: 0; display: flex; gap: 14px; }
-.vu { position: relative; width: 38px; border-radius: 999px; background: var(--track-2); overflow: hidden; box-shadow: inset 0 3px 8px var(--shade); }
-.vu i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 999px;
-  background: linear-gradient(0deg, var(--good), var(--accent-2) 55%, var(--accent) 80%, var(--bad)); background-size: 100% 260px; background-position: bottom; }
-.vu b { position: absolute; left: 5px; right: 5px; height: 5px; border-radius: 999px; background: var(--ink); opacity: .6; bottom: 0; transition: bottom .08s linear; }
-.vu-lab { display: flex; gap: 14px; width: 90px; justify-content: space-around; font-weight: 800; color: var(--ink-2); }
-.lvl-card { display: flex; flex-direction: column; gap: 10px; }
-.lvl-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.lvl-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto 8px; gap: 4px 10px; align-items: center; }
-.lvl-row img, .lvl-row .sysic { grid-row: span 2; }
-.lvl-name { font-size: 13.5px; font-weight: 700; }
-.lvl-bar { height: 8px; border-radius: 999px; background: var(--track-2); overflow: hidden; }
-.lvl-bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--good), var(--accent)); transition: width .06s linear; }
