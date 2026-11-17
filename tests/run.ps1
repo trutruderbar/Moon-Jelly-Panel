@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
-    & node --test (Join-Path $PSScriptRoot 'ui.cjs') (Join-Path $PSScriptRoot 'remote-ui.cjs') (Join-Path $PSScriptRoot 'arcade.cjs')
+    & node --test (Join-Path $PSScriptRoot 'ui.cjs') (Join-Path $PSScriptRoot 'remote-ui.cjs') (Join-Path $PSScriptRoot 'arcade.cjs') (Join-Path $PSScriptRoot 'mines.cjs')
     if ($LASTEXITCODE -ne 0) { throw 'UI regressions failed' }
 
     # Compile the production classes against in-memory Windows substitutes.

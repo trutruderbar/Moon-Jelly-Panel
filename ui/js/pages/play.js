@@ -10,6 +10,7 @@ import * as bridge from '../core/bridge.js';
 import { createPet, getPet, onPetChange, petGain, xpFor } from '../pet/pet.js';
 
 const GAMES = [
+  { id: 'mines', name: '踩地雷', icon: 'grid', group: 'new', tag: '推理・排雷', desc: '看懂數字，找出每一塊安全的落點。', c1: '#58b4c4', c2: '#a091e9', load: () => import('../games/mines.js') },
   { id: 'blocks', name: '方塊拼盤', icon: 'grid', group: 'new', tag: '益智・連消', desc: '三塊在手，等一場漂亮的大消除。', c1: '#9b7aef', c2: '#ff91ad', load: () => import('../games/blocks.js') },
   { id: 'tower', name: '疊疊高', icon: 'layers', group: 'new', tag: '反應・高分', desc: '對準、落下。挑戰連續完美落點。', c1: '#59c5bc', c2: '#8c92ea', load: () => import('../games/tower.js') },
   { id: 'flood', name: '彩色佔領', icon: 'sparkle', group: 'new', tag: '策略・闖關', desc: '選一個顏色，把整片棋盤變成你的。', c1: '#efb455', c2: '#ed8d9d', load: () => import('../games/flood.js') },
@@ -40,7 +41,12 @@ function saveBest(id, v) {
 function previewArt(g) {
   const art = h('div.gc-art.gc-' + g.id, { 'aria-hidden': 'true' });
   const palette = ['#ee749b','#8b74dc','#4eafd4','#55b59e','#e8ac48'];
-  if (g.id === 'blocks' || g.id === 'flood') {
+  if (g.id === 'mines') {
+    const board=h('div.gc-mini-board.gc-mine-board');
+    const symbols=['','','1','⚑','','','1','2','','','','1','','','','','1','2','','','','','','',''];
+    symbols.forEach((text,i)=>board.append(h('i',{class:i<10&&!text.includes('⚑')?'uncovered':''},text)));
+    art.append(board,h('span.gc-orbit','FIRST TAP, SAFE'));
+  } else if (g.id === 'blocks' || g.id === 'flood') {
     const board = h('div.gc-mini-board');
     for (let i=0;i<36;i++) {
       const empty = g.id==='blocks' && ((i%6>2 && i<24) || i===26 || i===31);
@@ -59,6 +65,7 @@ function buildHub() {
   ], onChange:value=>{collection=value;buildHub();}});
   const selected=GAMES.filter(g=>collection==='new'?g.group==='new':collection==='classic'?['merge','g2048','breakout'].includes(g.id):['bubbles','squishy','whack','pet'].includes(g.id));
   const grid=h('div.arcade-catalog');
+  grid.style.setProperty('--games',Math.min(selected.length,4));
   for(const g of selected) {
     const best=g.id==='pet'?`Lv.${getPet().level}`:bestOf(g.id)?`最佳 ${bestOf(g.id)}`:'來創下第一個紀錄';
     const card=h('button.card.game-card',{dataset:{game:g.id}, style:{'--g1':g.c1,'--g2':g.c2}},

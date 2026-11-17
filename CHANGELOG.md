@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.7.1.0 — 2026-11-18
+
+- Add offline Minesweeper to the featured Playground collection: 9×9/10, 12×12/24 and 16×16/40 difficulties; defer mine generation until the first reveal and protect its square and neighbors on these boards. Expand empty areas, support flags and number chording, end on mine hits or all-safe-square completion, and show incorrect flags after a loss. First-click protection does not guarantee a board solvable without guessing.
+- Support click/right-click, touch tap/long-press, a flagging mode, arrow-key navigation and F to flag. Cancelled touches and compatibility clicks cannot turn a long press into an unintended reveal. Offer board zoom with contained scrolling, per-difficulty fastest times in portable records, and a clock that stops on navigation/hidden documents and requires explicit resume.
+- Give the new game its own illustrated card and fit four featured games in the landscape catalog.
+
+Validation: 74 JavaScript tests, 247 native checks and real-WebView2 normal/restore smoke modes. Mines coverage includes generated counts, first-click protection at board edges/centers, immutable actions, flags, expansion, correct/incorrect chording, wins/losses, real touch long-press/cancel, keyboard flagging, paused timing, zoomed scrolling, all difficulties and 480×360 / 1080×1920 / 1280×800 plus night-theme screenshots.
+
 ## 1.7.0.0 — 2026-11-18
 
 - Replace the Playground's default selection with three original offline games: Block Platter (8×8 placement, three-piece trays, simultaneous row/column clears and consecutive-clear bonuses), Tower (timed drops, overlap cuts, increasing speed and perfect-streak width recovery), and Color Conquest (three difficulties, solver-verified move budgets, undo, hints and scored wins). Keep previous games in Classic and Relax collections, along with the pet room, soundboard and Steam library.

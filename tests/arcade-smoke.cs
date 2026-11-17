@@ -15,30 +15,32 @@ namespace JellyPanel
 window.addEventListener('error',e=>window.arcadeErrors.push(e.message));
 window.addEventListener('unhandledrejection',e=>window.arcadeErrors.push(String(e.reason)));
 (async()=>{(await import('./js/core/sound.js')).configureSound(false,0);await(await import('./js/core/router.js')).go('play')})()");
-            await WaitScript(web,"document.querySelectorAll('.game-card[data-game]').length===3","three new arcade games");
+            await WaitScript(web,"document.querySelectorAll('.game-card[data-game]').length===4","four new arcade games");
             foreach(var size in new[]{new Size(1280,800),new Size(1080,1920),new Size(480,360)})
             {
                 await c.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride","{\"width\":"+size.Width+",\"height\":"+size.Height+",\"deviceScaleFactor\":1,\"mobile\":false}");
                 await Task.Delay(650);
                 await WaitScript(web,ArcadeLayout,"arcade catalog layout "+size);
                 await CaptureMusic(web,"arcade-hub-"+size.Width+".png");
-                foreach(string id in new[]{"blocks","flood","tower"})
+                foreach(string id in new[]{"mines","blocks","flood","tower"})
                 {
                     await c.ExecuteScriptAsync("document.querySelector('.game-card[data-game="+id+"]').click()");
-                    await WaitScript(web,"!!document.querySelector('."+(id=="blocks"?"blocks-game":id=="flood"?"flood-game":"tower-game")+"')","mount arcade "+id);
+                    await WaitScript(web,"!!document.querySelector('."+id+"-game')","mount arcade "+id);
                     await Task.Delay(650);
                     await WaitScript(web,ArcadeLayout,"arcade "+id+" layout "+size);
-                    if(size.Height<500 && id!="tower" && await c.ExecuteScriptAsync("(()=>{const selectors=['.arcade-board-wrap',document.querySelector('.blocks-game')?'.block-tray':'.flood-colors'];return selectors.every(s=>document.querySelector(s).getBoundingClientRect().bottom<=innerHeight-2)})()")!="true") {
+                    if(size.Height<500 && (id=="blocks"||id=="flood") && await c.ExecuteScriptAsync("(()=>{const selectors=['.arcade-board-wrap',document.querySelector('.blocks-game')?'.block-tray':'.flood-colors'];return selectors.every(s=>document.querySelector(s).getBoundingClientRect().bottom<=innerHeight-2)})()")!="true") {
                         await CaptureMusic(web,"arcade-compact-failure.png");
                         throw new Exception("compact "+id+" board/input: "+await c.ExecuteScriptAsync("JSON.stringify(['.game-host','.arcade-layout','.arcade-main','.arcade-board-wrap','.block-tray','.flood-colors'].map(s=>[s,document.querySelector(s)?.getBoundingClientRect().toJSON()]))"));
                     }
+                    if(id=="mines") await WaitScript(web,"(()=>{return ['.mines-viewport','.mines-tools','.mines-difficulty','.mines-zoom'].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.right<=innerWidth+1&&r.bottom<=innerHeight-2})})()","mines board and controls visible together");
                     if(id=="tower") {
                         await c.ExecuteScriptAsync("document.querySelector('.tower-game .arcade-result .gummy').click()");
                         await Task.Delay(270);
                     }
                     await CaptureMusic(web,"arcade-"+id+"-"+size.Width+".png");
                     if(size.Width==1280) {
-                        if(id=="blocks") await BlockInputChecks(web);
+                        if(id=="mines") await MinesInputChecks(web);
+                        else if(id=="blocks") await BlockInputChecks(web);
                         else if(id=="flood") await FloodInputChecks(web);
                         else await TowerInputChecks(web);
                     }
@@ -57,7 +59,7 @@ window.addEventListener('unhandledrejection',e=>window.arcadeErrors.push(String(
             await c.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride","{}");
             if(await c.ExecuteScriptAsync("window.arcadeErrors.length===0")!="true")throw new Exception("arcade runtime errors: "+await c.ExecuteScriptAsync("window.arcadeErrors"));
             await c.ExecuteScriptAsync("(async()=>{await(await import('./js/core/router.js')).go('home')})()");
-            Console.WriteLine("Arcade UI passed: three offline games, touch placement/drag cancellation, Flood undo/verified win, tower input/pause/resume, stale imports, retained classics, 480/1080/1280px layouts.");
+            Console.WriteLine("Arcade UI passed: four offline games, touch placement/drag cancellation, Flood undo/verified win, tower input/pause/resume, mines first-click/long-press/flags/chord/win/loss/paused timer/zoom, stale imports, retained classics, 480/1080/1280px layouts.");
         }
 
         static async Task BlockInputChecks(WebView2 web)
@@ -113,7 +115,7 @@ for(const color of rules.floodPlan(board,size,5))document.querySelectorAll('.flo
         const string ArcadeLayout=@"(()=>{
 const page=document.querySelector('.page.on'),layout=document.querySelector('.game-host .arcade-layout'),visible=e=>e.getClientRects().length;
 return page.getBoundingClientRect().bottom<=innerHeight+1 && page.scrollWidth<=page.clientWidth+1 && (!layout||layout.scrollWidth<=layout.clientWidth+1) &&
-[...page.querySelectorAll('.gc-copy,.arcade-hub-heading .seg,.block-tray,.arcade-facts,.flood-colors,.game-bar,.tower-bottom')].filter(visible).every(e=>e.scrollWidth<=e.clientWidth+1);
+[...page.querySelectorAll('.gc-copy,.arcade-hub-heading .seg,.block-tray,.arcade-facts,.flood-colors,.game-bar,.tower-bottom,.mines-tools,.mines-difficulty')].filter(visible).every(e=>e.scrollWidth<=e.clientWidth+1);
 })()";
     }
 }

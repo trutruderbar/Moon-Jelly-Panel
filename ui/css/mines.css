@@ -1,0 +1,49 @@
+/* Minesweeper shares the arcade shell; the board can zoom and scroll without shrinking hit targets. */
+.gc-mine-board { grid-template-columns: repeat(5,25px); grid-template-rows: repeat(5,25px); gap: 4px; }
+.gc-mine-board i { display: grid; place-items: center; font-size: 15px; font-weight: 800; color: #598fa8; background: color-mix(in srgb,var(--g1) 24%,var(--card)); }
+.gc-mine-board i.uncovered { background: var(--card); box-shadow: inset 0 0 0 1px var(--card-line); }
+.mines-viewport { width: min(100%,calc(100cqh - 80px),630px); max-height: calc(100cqh - 70px); overflow: auto; overscroll-behavior: contain; border-radius: 22px; border: 1px solid var(--card-line); background: var(--track); scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.mines-board { display: grid; grid-template-columns: repeat(var(--cols),minmax(0,1fr)); grid-template-rows: repeat(var(--cols),minmax(0,1fr)); gap: 4px; padding: 10px; aspect-ratio: 1; width: 100%; min-width: calc(var(--cols)*18px + 12px); }
+.mines-viewport.large .mines-board { min-width: calc(var(--cols)*38px + 20px); }
+.mines-cell { min-width: 0; min-height: 0; aspect-ratio: 1; display: grid; place-items: center; border-radius: 20%; font-weight: 800; font-size: clamp(10px,2cqw,24px); color: var(--ink-2); background: var(--card-strong); box-shadow: inset 0 3px 3px #ffffff55,inset 0 -2px 3px var(--shade); border: 1px solid var(--card-line); touch-action: pan-x pan-y; user-select: none; -webkit-touch-callout: none; }
+.mines-cell.open { background: color-mix(in srgb,var(--track) 70%,var(--card)); box-shadow: none; border-color: transparent; }
+.mines-cell.flagged { color: var(--accent); }
+.mines-cell[data-number="1"] { color: #3e91b3; }
+.mines-cell[data-number="2"] { color: #399c7f; }
+.mines-cell[data-number="3"] { color: #d7697f; }
+.mines-cell[data-number="4"] { color: #8c6bc4; }
+.mines-cell[data-number="5"], .mines-cell[data-number="6"], .mines-cell[data-number="7"], .mines-cell[data-number="8"] { color: #b47c36; }
+.mines-cell.detonated { background: #e46c80; color: white; }
+.mines-cell.wrong { color: #d85a70; }
+.mines-cell:disabled { opacity: 1; cursor: default; }
+.mines-cell:focus-visible { outline: 3px solid var(--accent); outline-offset: -2px; }
+.mines-cell svg { width: 60%; height: 60%; max-width: 25px; max-height: 25px; }
+.mines-board-caption { color: var(--ink-3); font-size: 11px; text-align: center; }
+.mines-guide { gap: clamp(12px,2cqh,20px); }
+.mines-guide .seg { align-self: flex-start; max-width: 100%; }
+.mines-tools button { min-width: 74px; justify-content: center; }
+.mines-record { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 0 5px; font-size: 12px; color: var(--ink-3); }
+.mines-record b { color: var(--ink-2); }
+.mines-guide > .mines-zoom { align-self: flex-start; }
+@container (max-width: 680px) or (max-aspect-ratio: 1/1) {
+  .mines-viewport { width: min(100%,650px); max-height: 58cqh; }
+  .mines-guide { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: center; }
+  .mines-guide > p, .mines-guide > .arcade-message { grid-column: 1/-1; }
+  .mines-guide .arcade-facts { width: 100%; }
+  .mines-guide .mines-record { align-self: center; }
+}
+@media (max-height: 480px) {
+  .mines-game .arcade-main { justify-content: center; }
+  .mines-viewport { width: min(100%,calc(100cqh - 24px)); max-height: calc(100cqh - 24px); border-radius: 15px; }
+  .mines-board { padding: 6px; gap: 2px; }
+  .mines-cell { font-size: 10px; box-shadow: inset 0 1px 2px #ffffff55; }
+  .mines-board-caption { display: none; }
+  .mines-guide { display: flex; gap: 6px; }
+  .mines-guide .mines-record, .mines-guide .arcade-message { display: none; }
+  .mines-guide .seg > button { min-width: 0; font-size: 10px; padding: 0 6px; }
+  .mines-tools .seg-pill { top: 3px; bottom: 3px; }
+  .mines-guide .seg svg { width: 12px; height: 12px; }
+  .mines-guide .mines-zoom { display: block; }
+  .mines-guide .arcade-facts { gap: 6px; }
+  .mines-guide .arcade-facts > div { padding: 8px; }
+}
