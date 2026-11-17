@@ -258,6 +258,7 @@ namespace JellyPanel
         {
             Log.Root = args[0];
             bool restoring = args.Length > 1 && args[1] == "restore";
+            bool arcadeOnly = args.Length > 1 && args[1] == "arcade";
             var config = Path.Combine(Log.Root, "config");
             Directory.CreateDirectory(config);
             typeof(DataFiles).GetField("configDir", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, config);
@@ -272,7 +273,8 @@ namespace JellyPanel
             Application.SetCompatibleTextRenderingDefault(false);
             var form = new MainForm { Opacity = 0, ShowInTaskbar = false };
             Application.ThreadException += (s, e) => { failure = e.Exception; form.Dispose(); };
-            var watchdog = new Timer { Interval = Environment.GetEnvironmentVariable("JELLY_TEST_ONLINE_YOUTUBE") == "1" ? 90000 : 45000 };
+            // The full normal run includes the music/arcade viewport captures; the focused run is shorter.
+            var watchdog = new Timer { Interval = Environment.GetEnvironmentVariable("JELLY_TEST_ONLINE_YOUTUBE") == "1" ? 90000 : arcadeOnly ? 45000 : 75000 };
             watchdog.Tick += (s, e) => { failure = new TimeoutException("WebView2 smoke test timed out"); form.Dispose(); };
             watchdog.Start();
             form.Shown += async (s, e) =>
@@ -289,6 +291,7 @@ namespace JellyPanel
                         await Task.Delay(100);
                     }
                     if (!ready) throw new Exception("UI did not boot");
+                    if (arcadeOnly) { await ArcadeUiChecks(web); form.Close(); return; }
                     await web.CoreWebView2.ExecuteScriptAsync(Exercise);
                     string status = "";
                     for (int i = 0; i < 200; i++)
@@ -301,7 +304,7 @@ namespace JellyPanel
                     await BrowserChecks(form);
                     await DockChecks(web);
                     await FpsChecks(form, web);
-                    if (!restoring) { await RemoteUiChecks(form); await MusicUiChecks(form); }
+                    if (!restoring) { await RemoteUiChecks(form); await MusicUiChecks(form); await ArcadeUiChecks(web); }
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }
@@ -310,6 +313,7 @@ namespace JellyPanel
             Application.Run(form);
             watchdog.Dispose();
             if (failure != null) { Console.Error.WriteLine(failure); return 1; }
+            if (arcadeOnly) { Console.WriteLine("Visual checks: " + Log.Root); return 0; }
             try
             {
                 var saved = Json.Obj(Json.Parse(File.ReadAllText(Path.Combine(config, "settings.json"))));

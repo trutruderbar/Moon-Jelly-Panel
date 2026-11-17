@@ -1,5 +1,5 @@
 // Playground: mini games + the pet's room + the Steam library.
-import { h, fitCanvas, loop, rand, holdSmooth } from '../core/util.js';
+import { h, holdSmooth } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live } from '../core/live.js';
 import { store } from '../core/store.js';
@@ -10,16 +10,25 @@ import * as bridge from '../core/bridge.js';
 import { createPet, getPet, onPetChange, petGain, xpFor } from '../pet/pet.js';
 
 const GAMES = [
-  { id: 'merge', name: '合成大果凍', icon: 'candy', c1: '#ff8fb1', c2: '#ffb36b', load: () => import('../games/merge.js') },
-  { id: 'bubbles', name: '泡泡紙', icon: 'sparkle', c1: '#6fd6ff', c2: '#a58bff', load: () => import('../games/bubbles.js') },
-  { id: 'squishy', name: '捏捏果凍', icon: 'hand', c1: '#8fe388', c2: '#4dd4ac', load: () => import('../games/squishy.js') },
+  { id: 'blocks', name: '方塊拼盤', icon: 'grid', group: 'new', tag: '益智・連消', desc: '三塊在手，等一場漂亮的大消除。', c1: '#9b7aef', c2: '#ff91ad', load: () => import('../games/blocks.js') },
+  { id: 'tower', name: '疊疊高', icon: 'layers', group: 'new', tag: '反應・高分', desc: '對準、落下。挑戰連續完美落點。', c1: '#59c5bc', c2: '#8c92ea', load: () => import('../games/tower.js') },
+  { id: 'flood', name: '彩色佔領', icon: 'sparkle', group: 'new', tag: '策略・闖關', desc: '選一個顏色，把整片棋盤變成你的。', c1: '#efb455', c2: '#ed8d9d', load: () => import('../games/flood.js') },
+  { id: 'merge', name: '合成大果凍', icon: 'candy', c1: '#ff8fb1', c2: '#ffb36b', motion: true, load: () => import('../games/merge.js') },
+  { id: 'bubbles', name: '泡泡紙', icon: 'sparkle', c1: '#6fd6ff', c2: '#a58bff', motion: true, load: () => import('../games/bubbles.js') },
+  { id: 'squishy', name: '捏捏果凍', icon: 'hand', c1: '#8fe388', c2: '#4dd4ac', motion: true, load: () => import('../games/squishy.js') },
   { id: 'g2048', name: '2048', icon: 'grid', c1: '#ffd43b', c2: '#ff9f43', load: () => import('../games/g2048.js') },
-  { id: 'breakout', name: '果凍打磚塊', icon: 'bars', c1: '#a58bff', c2: '#ff6f91', load: () => import('../games/breakout.js') },
-  { id: 'whack', name: '戳戳果凍', icon: 'hand', c1: '#ff6f91', c2: '#ffb36b', load: () => import('../games/whack.js') },
+  { id: 'breakout', name: '果凍打磚塊', icon: 'bars', c1: '#a58bff', c2: '#ff6f91', motion: true, load: () => import('../games/breakout.js') },
+  { id: 'whack', name: '戳戳果凍', icon: 'hand', c1: '#ff6f91', c2: '#ffb36b', motion: true, load: () => import('../games/whack.js') },
   { id: 'pet', name: '寵物屋', icon: 'paw', c1: '#ff9ec4', c2: '#ffd56b' },
 ];
 
-let root, hub, stage, current = null;
+let root, hub, stage, current = null, currentGame = null, collection = 'new', openVersion = 0, smooth = false, activeTab = 'games';
+
+function syncGameMotion(on) {
+  const want = !!on && !!currentGame?.motion;
+  if (want !== smooth) { holdSmooth(want); smooth = want; }
+  live.gameActive = !!on;
+}
 
 export function bestOf(id) { return (store.get('best') || {})[id] || 0; }
 function saveBest(id, v) {
@@ -29,54 +38,41 @@ function saveBest(id, v) {
 }
 
 function previewArt(g) {
-  const c = h('canvas.gc-art');
-  requestAnimationFrame(() => {
-    const st = fitCanvas(c);
-    const { ctx, w, h: H } = st;
-    const blobs = Array.from({ length: 5 }, (_, i) => ({ x: rand(0.15, 0.85) * w, y: rand(0.3, 0.8) * H, r: rand(0.12, 0.24) * H, c: i % 2 ? g.c1 : g.c2 }));
-    let t = 0;
-    const stop = loop((dt) => {
-      if (!c.isConnected) { stop(); return false; }
-      if (!root.classList.contains('on') || current) return false;
-      t += dt;
-      ctx.clearRect(0, 0, w, H);
-      blobs.forEach((b, i) => {
-        const y = b.y + Math.sin(t * 1.6 + i) * 6;
-        const sq = Math.sin(t * 3 + i * 2) * 0.06;
-        ctx.save();
-        ctx.translate(b.x, y);
-        ctx.scale(1 + sq, 1 - sq);
-        const gr = ctx.createRadialGradient(-b.r * 0.35, -b.r * 0.4, b.r * 0.1, 0, 0, b.r);
-        gr.addColorStop(0, '#fff');
-        gr.addColorStop(0.25, b.c);
-        gr.addColorStop(1, b.c);
-        ctx.fillStyle = gr;
-        ctx.globalAlpha = 0.92;
-        ctx.beginPath();
-        ctx.arc(0, 0, b.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
-    });
-  });
-  return c;
+  const art = h('div.gc-art.gc-' + g.id, { 'aria-hidden': 'true' });
+  const palette = ['#ee749b','#8b74dc','#4eafd4','#55b59e','#e8ac48'];
+  if (g.id === 'blocks' || g.id === 'flood') {
+    const board = h('div.gc-mini-board');
+    for (let i=0;i<36;i++) {
+      const empty = g.id==='blocks' && ((i%6>2 && i<24) || i===26 || i===31);
+      board.append(h('i', { style: { '--tile': empty ? 'transparent' : palette[(i*7+Math.floor(i/6)*3)%5] }, class: empty ? 'blank' : '' }));
+    }
+    art.append(board, h('span.gc-orbit', g.id==='blocks'?'+ COMBO':'01 → 100%'));
+  } else if (g.id==='tower') {
+    art.append(h('div.gc-tower', Array.from({length:7},(_,i)=>h('i', { style: {'--i':i, '--tile':palette[i%5], width:(110-i*8)+'px', marginLeft:(i===6?25:0)+'px'} }))), h('span.gc-orbit','PERFECT!'));
+  } else art.append(h('span.gc-symbol', {html:icon(g.icon)}), h('span.gc-orbit',g.id==='pet'?'HELLO, FRIEND':'JUST ONE MORE'));
+  return art;
 }
 
 function buildHub() {
-  hub.replaceChildren(...GAMES.map((g) => {
-    const best = g.id === 'pet' ? `Lv.${getPet().level}` : bestOf(g.id) ? `最佳 ${bestOf(g.id)}` : '';
-    const card = h('button.card.game-card', { style: { '--g1': g.c1, '--g2': g.c2 } },
-      previewArt(g),
-      h('div.gc-bottom', h('span.gc-ic', { html: icon(g.icon) }), h('b', g.name), h('span.sp'), best ? h('span.badge', best) : null));
-    card.addEventListener('click', () => { sfx.boing(); open(g); });
-    return card;
-  }));
-  [...hub.children].forEach((c, i) => popIn(c, i * 50));
+  const filters = segmented({small:true, value:collection, options:[
+    {value:'new',label:'全新挑戰'}, {value:'classic',label:'經典遊戲'}, {value:'relax',label:'放空小物'},
+  ], onChange:value=>{collection=value;buildHub();}});
+  const selected=GAMES.filter(g=>collection==='new'?g.group==='new':collection==='classic'?['merge','g2048','breakout'].includes(g.id):['bubbles','squishy','whack','pet'].includes(g.id));
+  const grid=h('div.arcade-catalog');
+  for(const g of selected) {
+    const best=g.id==='pet'?`Lv.${getPet().level}`:bestOf(g.id)?`最佳 ${bestOf(g.id)}`:'來創下第一個紀錄';
+    const card=h('button.card.game-card',{dataset:{game:g.id}, style:{'--g1':g.c1,'--g2':g.c2}},
+      previewArt(g),h('div.gc-copy',h('span.gc-tag',g.tag||'隨時玩一局'),h('h2',g.name),h('p',g.desc||'熟悉的玩法，輕鬆挑戰自己的紀錄。'),
+        h('div.gc-bottom',h('span.gc-record',best),h('span.gc-start', {html:icon('play')}))));
+    card.addEventListener('click',()=>{sfx.boing();open(g);});grid.append(card);
+  }
+  hub.replaceChildren(h('div.arcade-hub-heading',h('div',h('span.arcade-eyebrow','A LITTLE BREAK, A NEW CHALLENGE'),h('h1',collection==='new'?'今天，挑戰哪一個？':collection==='classic'?'再來一局經典。':'放空一下，也很好。'),h('p','不用安裝、不用連網。選一款，隨時開玩。')),filters),grid);
 }
-
 async function open(g) {
   close(true);
-  const scoreEl = h('b.num.gs-score');
+  const version = ++openVersion;
+  currentGame = g;
+  const scoreEl = h('b.num.gs-score', '0');
   const bestEl = h('span.badge');
   const back = h('button.jbtn', { html: icon('back'), title: '返回' });
   const restart = h('button.jbtn', { html: icon('refresh'), title: '重新開始' });
@@ -86,37 +82,45 @@ async function open(g) {
   hub.classList.add('hidden');
   stage.classList.remove('hidden');
   popIn(host);
-  if (!live.gameActive) holdSmooth(true);
-  live.gameActive = true;
+  syncGameMotion(true);
   back.addEventListener('click', () => { sfx.soft(); close(); });
   const setBest = () => { bestEl.textContent = '最佳 ' + bestOf(g.id); };
   setBest();
+  let recordThisRun = false;
   const api = {
-    setScore(n) { scoreEl.textContent = n; },
+    setScore(n) { if (version === openVersion) scoreEl.textContent = n; },
     over(score) {
-      const isBest = saveBest(g.id, score);
+      const isBest = saveBest(g.id, score) || recordThisRun;
+      recordThisRun = false;
       setBest();
       if (score > 0) petGain({ xp: Math.min(10, 1 + Math.floor(score / 500)), mood: 4 });
       if (isBest && score > 0) { toast('新紀錄！' + score, 'trophy'); sfx.success(); }
     },
     best: () => bestOf(g.id),
-    saveBest: (v) => { const r = saveBest(g.id, v); setBest(); return r; },
+    saveBest: (v) => { const r = saveBest(g.id, v); recordThisRun = recordThisRun || r; setBest(); return r; },
   };
   if (g.id === 'pet') { current = { destroy: petRoom(host) }; return; }
-  const mod = (await g.load()).default;
-  const inst = mod.mount(host, api);
-  current = inst;
-  restart.addEventListener('click', () => { sfx.whoosh(); squish(host, 0.05); inst.restart ? inst.restart() : null; });
+  try {
+    const mod = (await g.load()).default;
+    if (version !== openVersion || activeTab !== 'games' || !root.classList.contains('on')) return;
+    const inst = mod.mount(host, api);
+    current = inst;
+    restart.addEventListener('click', () => { sfx.whoosh(); inst.restart?.(); });
+  } catch (e) {
+    if (version === openVersion) { close(); toast('遊戲暫時無法開啟，請再試一次'); }
+    console.error(e);
+  }
 }
 
 function close(silent) {
+  openVersion++;
   if (current) { try { current.destroy && current.destroy(); } catch (e) { console.error(e); } current = null; }
-  if (live.gameActive) holdSmooth(false);
-  live.gameActive = false;
+  syncGameMotion(false);
+  currentGame = null;
   if (!stage) return;
   stage.replaceChildren();
   stage.classList.add('hidden');
-  hub.classList.remove('hidden');
+  hub.classList.toggle('hidden', activeTab !== 'games');
   if (!silent) buildHub();
 }
 
@@ -213,16 +217,20 @@ export default {
     stage = h('div.game-stage.hidden');
     soundGrid = h('div.sound-grid.hidden');
     steamGrid = h('div.steam-grid.hidden');
+    const saved = store.get('play.tab');
+    activeTab = ['steam', 'sound'].includes(saved) ? saved : 'games';
     const tab = segmented({
       options: [{ value: 'games', label: '小遊戲', icon: 'gamepad' }, { value: 'sound', label: '音效', icon: 'wave' }, { value: 'steam', label: 'Steam', icon: 'rocket' }],
-      value: 'games', small: true,
+      value: activeTab, small: true,
       onChange: (v) => {
+        activeTab = v;
+        close(true);
         store.set('play.tab', v);
         hub.classList.toggle('hidden', v !== 'games');
         stage.classList.add('hidden');
         soundGrid.classList.toggle('hidden', v !== 'sound');
         steamGrid.classList.toggle('hidden', v !== 'steam');
-        if (current) close();
+        if (v === 'games') buildHub();
         if (v === 'sound') renderSound();
         if (v === 'steam') renderSteam(el);
       },
@@ -232,18 +240,17 @@ export default {
     el.append(
       h('div.page-head', h('div.ph-title', h('span', { html: icon('gamepad') }), h('b', '遊樂場')), h('span.sp'), steamBtn, tab),
       hub, stage, soundGrid, steamGrid);
-    const saved = store.get('play.tab');
     if (saved === 'steam') { hub.classList.add('hidden'); steamGrid.classList.remove('hidden'); renderSteam(el); }
     else if (saved === 'sound') { hub.classList.add('hidden'); soundGrid.classList.remove('hidden'); renderSound(); }
     buildHub();
   },
   show() {
-    if (current) { if (!live.gameActive) { live.gameActive = true; holdSmooth(true); } return; }
+    if (current) { syncGameMotion(true); current.resume?.(); return; }
     if (!soundGrid.classList.contains('hidden')) renderSound();
     else if (!steamGrid.classList.contains('hidden')) renderSteam(root);
     else buildHub();
   },
-  hide() { if (live.gameActive) holdSmooth(false); live.gameActive = false; if (current && current.pause) current.pause(); },
+  hide() { syncGameMotion(false); if (current?.pause) current.pause(); else close(true); },
   reselect() { if (current) { sfx.soft(); close(); } },
 };
 void wobble;

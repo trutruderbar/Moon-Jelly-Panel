@@ -77,7 +77,7 @@ svg { display: block; }
   position: fixed; inset: 0; z-index: 2;
   display: grid;
   grid-template-columns: var(--dock-w) 1fr;
-  grid-template-rows: var(--title-h) 1fr;
+  grid-template-rows: var(--title-h) minmax(0, 1fr);
 }
 .windowed #app { --title-h: 38px; }
 .windowed { --title-h: 38px; }

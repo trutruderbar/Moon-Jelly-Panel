@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.7.0.0 — 2026-11-18
+
+- Replace the Playground's default selection with three original offline games: Block Platter (8×8 placement, three-piece trays, simultaneous row/column clears and consecutive-clear bonuses), Tower (timed drops, overlap cuts, increasing speed and perfect-streak width recovery), and Color Conquest (three difficulties, solver-verified move budgets, undo, hints and scored wins). Keep previous games in Classic and Relax collections, along with the pet room, soundboard and Steam library.
+- Redesign the catalog with distinct static illustrations, short rule descriptions and records. Stop generating animated card-preview canvases. Save new action-game records during play through the existing buffered settings path. Stop the tower animation on pause, hidden documents and page changes, with explicit resume; reject stale lazy imports and keep collection/tab visibility consistent.
+- Fix the app grid's intrinsic dock height pushing content below short windows. Use a compact dock and side-by-side block tray in short layouts so the board and controls stay visible together; support landscape and portrait layouts.
+
+Validation: 65 JavaScript tests, 247 native checks and real-WebView2 normal/restore smoke runs. New integration coverage exercises real touch placement/cancellation, invalid moves, Flood undo/full win, tower drop and pause/resume, lazy-load cancellation, retained collections, and 480×360 / 1080×1920 / 1280×800 screenshots. Inspiration and design choices are documented in `reports/arcade-2026-11-18.md`.
+
 ## 1.6.1.0 — 2026-11-16
 
 - Move the sound visualizer from Monitor to Music. Monitor now contains Overview and Apps; migrate the old audio-tab preference and preserve the visual style. Include the music view preference in portable backups.

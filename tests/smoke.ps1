@@ -1,4 +1,4 @@
-param([switch]$Ambient, [switch]$BundledAmbient)
+param([switch]$Ambient, [switch]$BundledAmbient, [switch]$ArcadeOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 & (Join-Path $root 'fetch-presentmon.ps1')
@@ -16,7 +16,7 @@ $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Fo
 $compileArgs = @('/nologo','/platform:x64','/codepage:65001','/main:JellyPanel.SmokeTests',('/win32manifest:' + (Join-Path $root 'src\app.manifest')),('/out:' + (Join-Path $testOut 'SmokeTests.exe'))) +
     @($refs | ForEach-Object { '/r:' + $_ }) +
     @(Get-ChildItem (Join-Path $root 'src\*.cs') | Where-Object Name -ne 'Program.cs' | ForEach-Object FullName) +
-    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'), (Join-Path $PSScriptRoot 'video-smoke.cs'), (Join-Path $PSScriptRoot 'remote-smoke.cs'), (Join-Path $PSScriptRoot 'browser-storage-smoke.cs'), (Join-Path $PSScriptRoot 'music-smoke.cs'))
+    @((Join-Path $PSScriptRoot 'smoke.cs'), (Join-Path $PSScriptRoot 'browser-smoke.cs'), (Join-Path $PSScriptRoot 'ambient-smoke.cs'), (Join-Path $PSScriptRoot 'video-smoke.cs'), (Join-Path $PSScriptRoot 'remote-smoke.cs'), (Join-Path $PSScriptRoot 'browser-storage-smoke.cs'), (Join-Path $PSScriptRoot 'music-smoke.cs'), (Join-Path $PSScriptRoot 'arcade-smoke.cs'))
 & (Join-Path $fw 'csc.exe') @compileArgs
 if ($LASTEXITCODE -ne 0) { throw 'Compiling WebView2 smoke test failed' }
 Copy-Item (Join-Path $root 'lib\*.dll') $testOut
@@ -26,7 +26,7 @@ Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
 if ($BundledAmbient) {
     & (Join-Path $root 'install-ambient.ps1') -SettingsFile (Join-Path $root 'ambient-light-for-youtube-settings.json') -DestinationRoot (Join-Path $testOut 'extensions\paponcgjfojgemddooebbgniglhkajkj')
 }
-foreach ($mode in @('normal', 'restore')) {
+foreach ($mode in $(if ($ArcadeOnly) { @('arcade') } else { @('normal', 'restore') })) {
 $dataRoot = Join-Path $testOut $mode
 New-Item -ItemType Directory -Path $dataRoot | Out-Null
 if ($Ambient) {
@@ -43,7 +43,7 @@ $startInfo.RedirectStandardError = $true
 $child = [System.Diagnostics.Process]::Start($startInfo)
 $stdout = $child.StandardOutput.ReadToEndAsync()
 $stderr = $child.StandardError.ReadToEndAsync()
-$deadline = if ($env:JELLY_TEST_ONLINE_YOUTUBE -eq '1') { 110000 } else { 60000 }
+$deadline = if ($env:JELLY_TEST_ONLINE_YOUTUBE -eq '1') { 110000 } elseif ($ArcadeOnly) { 60000 } else { 90000 }
 if (-not $child.WaitForExit($deadline)) { $child.Kill(); throw 'WebView2 smoke helper exceeded its deadline' }
 $output = $stdout.GetAwaiter().GetResult()
 $errors = $stderr.GetAwaiter().GetResult()
