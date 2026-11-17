@@ -11,6 +11,7 @@ const timeText=ms=>{const seconds=Math.floor(ms/1000);return Math.floor(seconds/
 
 export default {
   mount(host,api) {
+    host.classList.add('mines-host');
     let mode='easy',tool='reveal',state,cells=[],paused=false,destroyed=false,elapsed=0,started=null,timer=0,contact=null,suppress=null,large=false;
     const board=h('div.mines-board',{role:'group','aria-label':'踩地雷棋盤'});
     const viewport=h('div.mines-viewport',board);
@@ -125,6 +126,6 @@ export default {
     }
     const visibility=()=>{if(document.hidden)pause();};document.addEventListener('visibilitychange',visibility);
     restart();
-    return {restart,pause,resume(){if(state.status==='ready')paused=false;},destroy(){destroyed=true;cancelContact();stopClock();document.removeEventListener('visibilitychange',visibility);shell.remove();}};
+    return {restart,pause,resume(){if(state.status==='ready')paused=false;},destroy(){destroyed=true;cancelContact();stopClock();document.removeEventListener('visibilitychange',visibility);shell.remove();host.classList.remove('mines-host');}};
   },
 };

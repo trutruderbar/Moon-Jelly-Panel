@@ -12,12 +12,15 @@ namespace JellyPanel
             for(int mode=1;mode<=3;mode++) {
                 await c.ExecuteScriptAsync("document.querySelector('.mines-difficulty button:nth-of-type("+mode+")').click()");
                 await Task.Delay(80);
+                await MinesSquareCheck(web,width,mode,"automatic");
                 await c.ExecuteScriptAsync(@"(()=>{
 const board=document.querySelector('.mines-board'),cells=[...board.children],tool=document.querySelector('.mines-tools button:last-child');
 tool.click();cells[cells.length-1].click();document.querySelector('.mines-tools button:first-of-type').click();
-window.mineZoomBefore={width:board.getBoundingClientRect().width,cell:cells[0].getBoundingClientRect().width,html:board.innerHTML};
+window.mineZoomBefore={width:board.getBoundingClientRect().width,cell:cells[0].getBoundingClientRect().width,html:board.innerHTML,viewport:document.querySelector('.mines-viewport').getBoundingClientRect().toJSON()};
 document.querySelector('.mines-zoom').click();})()");
                 await Task.Delay(80);
+                await MinesSquareCheck(web,width,mode,"zoomed");
+                await WaitScript(web,"(()=>{const r=document.querySelector('.mines-viewport').getBoundingClientRect();return Math.abs(r.width-window.mineZoomBefore.viewport.width)<=1&&Math.abs(r.height-window.mineZoomBefore.viewport.height)<=1})()","mines zoom preserves the square display frame dimensions");
                 if(await c.ExecuteScriptAsync("document.querySelector('.mines-board').getBoundingClientRect().width>window.mineZoomBefore.width*1.35 && document.querySelector('.mines-cell').getBoundingClientRect().width>window.mineZoomBefore.cell*1.35")!="true") {
                     await CaptureMusic(web,"mines-zoom-failure-"+width+".png");
                     throw new Exception("mines zoom did not enlarge board and cells at "+width+", difficulty "+mode+": "+await c.ExecuteScriptAsync("JSON.stringify({before:window.mineZoomBefore.width,after:document.querySelector('.mines-board').getBoundingClientRect().width,cellBefore:window.mineZoomBefore.cell,cellAfter:document.querySelector('.mines-cell').getBoundingClientRect().width})"));
@@ -27,9 +30,19 @@ document.querySelector('.mines-zoom').click();})()");
                 if(mode==1) await CaptureMusic(web,"arcade-mines-zoom-"+width+".png");
                 await c.ExecuteScriptAsync("document.querySelector('.mines-zoom').click()");
                 await Task.Delay(80);
+                await MinesSquareCheck(web,width,mode,"restored");
                 await WaitScript(web,"Math.abs(document.querySelector('.mines-board').getBoundingClientRect().width-window.mineZoomBefore.width)<=1 && document.querySelector('.mines-board').innerHTML===window.mineZoomBefore.html && document.querySelector('.mines-zoom').getAttribute('aria-pressed')==='false'","mines zoom restores size and preserves every cell and flag");
             }
             await c.ExecuteScriptAsync("document.querySelector('.mines-difficulty button:first-of-type').click()");
+        }
+
+        static async Task MinesSquareCheck(WebView2 web,int width,int mode,string phase)
+        {
+            string measure=@"(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {width:r.width,height:r.height}},result={viewport:rect('.mines-viewport'),board:rect('.mines-board'),cell:rect('.mines-cell')};return result})()";
+            if(await web.CoreWebView2.ExecuteScriptAsync("(()=>{const dimensions="+measure+";return Object.values(dimensions).every(r=>Math.abs(r.width-r.height)<=1)})()")!="true") {
+                await CaptureMusic(web,"mines-square-failure-"+width+".png");
+                throw new Exception("mines display must stay square at "+width+", difficulty "+mode+", "+phase+": "+await web.CoreWebView2.ExecuteScriptAsync(measure));
+            }
         }
 
         static async Task MineTouch(WebView2 web,int index,int duration,bool cancel)

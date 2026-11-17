@@ -28,6 +28,8 @@ Mines rule tests verify deferred generation, first-square/neighborhood protectio
 
 The zoom regression checks actual board and cell dimensions for all nine combinations of difficulty and viewport size, rather than merely checking for a scrollbar. It fails against the previous beginner-board implementation, verifies at least 35% growth, scrolls to the final cell and checks original width/cell/flag state after shrinking. Zoom screenshots are saved for each viewport.
 
+The square-frame regression additionally checks the display viewport, full board and individual cell width/height within one CSS pixel in automatic, zoomed and restored states, and ensures the outer viewport dimensions stay fixed when zooming. It reproduces the previous unequal zoomed viewport dimensions and covers all nine difficulty/viewport combinations.
+
 Browser tab checks open a start-page tab without a WebView, load a typed offline address into its own view, show a fixture favicon, title and sound state (the tab is muted before a quiet tone starts, so nothing is audible), switch back to confirm the first page was kept (hidden and disabled, not reloaded), close and reopen a tab, overflow the strip with nine tabs, and verify the saved tab list. They capture the start page, the toolbar with two tabs, the browser menu and the overflowing strip for visual review.
 
 Browser keyboard checks cover mouse/touch activation messages, editing and modifier guards, YouTube passthrough, visible video selection and live/discontinuous seek ranges. The WebView2 helper records only its own generated canvas into a temporary video, then dispatches trusted Chromium keyboard events to verify seeking, playback, speed and text-field protection. No microphone or screen capture is used.

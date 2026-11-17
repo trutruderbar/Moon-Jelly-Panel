@@ -1,5 +1,12 @@
 # Jelly Panel changes
 
+## 1.7.3.0 — 2026-11-18
+
+- Give Minesweeper a separate square board frame and a separate control card instead of one wide outer card. Derive both display dimensions from one square aspect ratio; remove independent height caps that made the zoomed viewport rectangular. Zoom changes only its content size, while the display frame keeps the same dimensions.
+- Adapt the square to landscape, portrait and short windows, keep the controls scrollable independently, and size the heading to avoid an isolated trailing word.
+
+Validation: the new WebView2 check reproduced the old 520.8×530.8 zoomed display at 1280×800. The focused arcade run verifies square display/board/cells (within one CSS pixel) before zoom, after zoom and after restoring, for all three difficulties and all three viewport sizes. It also verifies stable frame dimensions during zoom, enlargement, far-corner access, preserved flags and existing gameplay/input/timing behavior; screenshots were reviewed.
+
 ## 1.7.2.0 — 2026-11-18
 
 - Fix Minesweeper zoom doing nothing when the automatic board was already wider than the old fixed minimum, most visibly on the beginner board. Enlarge the board relative to its viewport, keep a larger minimum cell size and scale numbers/flag icons as well. Label the return action "縮回棋盤" and describe scrolling while zoomed.
