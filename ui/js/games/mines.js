@@ -20,11 +20,13 @@ export default {
     tools.classList.add('mines-tools');
     const modes=segmented({small:true,value:mode,options:Object.entries(MODES).map(([value,c])=>({value,label:c.name})),onChange:v=>{mode=v;restart();}});
     modes.classList.add('mines-difficulty');
+    const caption=h('span.mines-board-caption','首格保護 · 翻開全部安全格就獲勝');
     const zoom=h('button.arcade-tool.mines-zoom',{'aria-pressed':'false',onclick:()=>{
-      large=!large;viewport.classList.toggle('large',large);zoom.textContent=large?'自動大小':'放大棋盤';zoom.setAttribute('aria-pressed',String(large));
+      cancelContact();large=!large;viewport.classList.toggle('large',large);zoom.textContent=large?'縮回棋盤':'放大棋盤';zoom.setAttribute('aria-pressed',String(large));
+      caption.textContent=large?'棋盤已放大，可滑動或捲動查看其他格子':'首格保護 · 翻開全部安全格就獲勝';
     }},'放大棋盤');
     const overlay=h('div.arcade-overlay.hidden');
-    const shell=h('div.arcade-layout.mines-game',h('div.arcade-main',viewport,h('span.mines-board-caption','首格保護 · 翻開全部安全格就獲勝')),
+    const shell=h('div.arcade-layout.mines-game',h('div.arcade-main',viewport,caption),
       h('aside.arcade-guide.mines-guide',h('span.arcade-eyebrow','THINK BEFORE YOU TAP'),h('h2','每一個數字，\n都是下一步的線索。'),
         h('p','數字是周圍八格的地雷數。用旗子標記可疑位置，翻開所有安全格就過關。'),tools,modes,
         h('div.arcade-facts',h('div',h('span','剩餘旗子'),remaining),h('div',h('span','用時'),clock)),

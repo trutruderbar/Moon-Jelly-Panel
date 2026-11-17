@@ -6,6 +6,32 @@ namespace JellyPanel
 {
     static partial class SmokeTests
     {
+        static async Task MinesZoomChecks(WebView2 web,int width)
+        {
+            var c=web.CoreWebView2;
+            for(int mode=1;mode<=3;mode++) {
+                await c.ExecuteScriptAsync("document.querySelector('.mines-difficulty button:nth-of-type("+mode+")').click()");
+                await Task.Delay(80);
+                await c.ExecuteScriptAsync(@"(()=>{
+const board=document.querySelector('.mines-board'),cells=[...board.children],tool=document.querySelector('.mines-tools button:last-child');
+tool.click();cells[cells.length-1].click();document.querySelector('.mines-tools button:first-of-type').click();
+window.mineZoomBefore={width:board.getBoundingClientRect().width,cell:cells[0].getBoundingClientRect().width,html:board.innerHTML};
+document.querySelector('.mines-zoom').click();})()");
+                await Task.Delay(80);
+                if(await c.ExecuteScriptAsync("document.querySelector('.mines-board').getBoundingClientRect().width>window.mineZoomBefore.width*1.35 && document.querySelector('.mines-cell').getBoundingClientRect().width>window.mineZoomBefore.cell*1.35")!="true") {
+                    await CaptureMusic(web,"mines-zoom-failure-"+width+".png");
+                    throw new Exception("mines zoom did not enlarge board and cells at "+width+", difficulty "+mode+": "+await c.ExecuteScriptAsync("JSON.stringify({before:window.mineZoomBefore.width,after:document.querySelector('.mines-board').getBoundingClientRect().width,cellBefore:window.mineZoomBefore.cell,cellAfter:document.querySelector('.mines-cell').getBoundingClientRect().width})"));
+                }
+                await c.ExecuteScriptAsync("document.querySelector('.mines-viewport').scrollTo(10000,10000)");
+                await WaitScript(web,"(()=>{const v=document.querySelector('.mines-viewport').getBoundingClientRect(),last=document.querySelector('.mines-board').lastChild.getBoundingClientRect();return last.right<=v.right+1&&last.bottom<=v.bottom+1&&last.left>=v.left&&last.top>=v.top})()","zoomed mines far corner remains reachable");
+                if(mode==1) await CaptureMusic(web,"arcade-mines-zoom-"+width+".png");
+                await c.ExecuteScriptAsync("document.querySelector('.mines-zoom').click()");
+                await Task.Delay(80);
+                await WaitScript(web,"Math.abs(document.querySelector('.mines-board').getBoundingClientRect().width-window.mineZoomBefore.width)<=1 && document.querySelector('.mines-board').innerHTML===window.mineZoomBefore.html && document.querySelector('.mines-zoom').getAttribute('aria-pressed')==='false'","mines zoom restores size and preserves every cell and flag");
+            }
+            await c.ExecuteScriptAsync("document.querySelector('.mines-difficulty button:first-of-type').click()");
+        }
+
         static async Task MineTouch(WebView2 web,int index,int duration,bool cancel)
         {
             var c=web.CoreWebView2;

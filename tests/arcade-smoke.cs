@@ -32,7 +32,10 @@ window.addEventListener('unhandledrejection',e=>window.arcadeErrors.push(String(
                         await CaptureMusic(web,"arcade-compact-failure.png");
                         throw new Exception("compact "+id+" board/input: "+await c.ExecuteScriptAsync("JSON.stringify(['.game-host','.arcade-layout','.arcade-main','.arcade-board-wrap','.block-tray','.flood-colors'].map(s=>[s,document.querySelector(s)?.getBoundingClientRect().toJSON()]))"));
                     }
-                    if(id=="mines") await WaitScript(web,"(()=>{return ['.mines-viewport','.mines-tools','.mines-difficulty','.mines-zoom'].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.right<=innerWidth+1&&r.bottom<=innerHeight-2})})()","mines board and controls visible together");
+                    if(id=="mines") {
+                        await WaitScript(web,"(()=>{return ['.mines-viewport','.mines-tools','.mines-difficulty','.mines-zoom'].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.right<=innerWidth+1&&r.bottom<=innerHeight-2})})()","mines board and controls visible together");
+                        await MinesZoomChecks(web,size.Width);
+                    }
                     if(id=="tower") {
                         await c.ExecuteScriptAsync("document.querySelector('.tower-game .arcade-result .gummy').click()");
                         await Task.Delay(270);

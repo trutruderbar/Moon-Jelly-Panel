@@ -1,5 +1,12 @@
 # Jelly Panel changes
 
+## 1.7.2.0 — 2026-11-18
+
+- Fix Minesweeper zoom doing nothing when the automatic board was already wider than the old fixed minimum, most visibly on the beginner board. Enlarge the board relative to its viewport, keep a larger minimum cell size and scale numbers/flag icons as well. Label the return action "縮回棋盤" and describe scrolling while zoomed.
+- Preserve cells and flags when toggling zoom, and cancel any pending long press before the layout changes.
+
+Validation: the new real-WebView2 regression reproduced the old failure at 1280×800 (both board and cells stayed exactly the same size). With the fix, all three difficulties at 1280×800, 1080×1920 and 480×360 enlarge board/cells by more than 35%, reach the far corner through scrolling, and restore their original width and cell/flag state. The focused arcade integration run also passes the existing gameplay, touch, keyboard, timer, navigation and other game checks; zoomed screenshots were reviewed.
+
 ## 1.7.1.0 — 2026-11-18
 
 - Add offline Minesweeper to the featured Playground collection: 9×9/10, 12×12/24 and 16×16/40 difficulties; defer mine generation until the first reveal and protect its square and neighbors on these boards. Expand empty areas, support flags and number chording, end on mine hits or all-safe-square completion, and show incorrect flags after a loss. First-click protection does not guarantee a board solvable without guessing.
