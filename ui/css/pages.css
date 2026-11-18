@@ -90,6 +90,7 @@
 .clock-fps small { font-size: 11px; color: var(--ink-2); margin-left: 6px; }
 .clock-up { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
 .clock-up svg { width: 15px; height: 15px; }
+.clock [hidden] { display: none; }
 
 /* now playing */
 .np { display: flex; align-items: center; gap: clamp(14px, 1.6vw, 26px); }
@@ -140,7 +141,7 @@
 .dev-card > span svg { width: 22px; height: 22px; color: var(--accent); }
 
 /* jelly cups */
-.cup-card { padding: 10px; }
+.cup-card { padding: 10px; text-align: left; font: inherit; }
 .cup { position: relative; width: 100%; height: 100%; }
 .cup canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .cup-text { position: absolute; left: 0; right: 0; top: 0; padding: 14px 18px; pointer-events: none; }
@@ -178,6 +179,29 @@
 /* quick deck */
 .quick { display: flex; flex-direction: column; gap: 12px; }
 .quick-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(2, 1fr); gap: 12px; }
+@media (max-width: 640px) {
+  .home, .home.no-gpu {
+    --sensors: "cpu cpu gpu gpu ram ram";
+    grid-auto-rows: auto;
+    grid-template-areas:
+      "clock clock clock clock clock clock" var(--sensors)
+      "music music music music music music" "vol vol vol vol vol vol"
+      "net net net net net net" "note note note note note note"
+      "pet pet pet pet pet pet" "deck deck deck deck deck deck";
+  }
+  .home.no-gpu { --sensors: "cpu cpu cpu ram ram ram"; }
+  .home .clock { min-height: 156px; }
+  .home .clock-up { flex-wrap: wrap; }
+  .home .cup-card { height: 128px; padding: 4px; }
+  .home .cup-text { padding: 10px 8px; }
+  .home .np { min-height: 164px; gap: 10px; }
+  .home .np-art { width: clamp(46px,16vw,84px); height: auto; border-radius: 15px; }
+  .home .np-ctl { gap: 6px; }
+  .home .vol { height: 230px; }
+  .home .net { height: 150px; }
+  .home .note, .home .pet-card { height: 200px; }
+  .home .quick-grid { grid-template-columns: repeat(auto-fit,minmax(74px,1fr)); grid-auto-rows: minmax(70px,auto); }
+}
 .tile {
   --c: var(--accent);
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;

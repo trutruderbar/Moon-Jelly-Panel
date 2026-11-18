@@ -10,7 +10,7 @@ import { spark, ringSvg, setRing } from '../ui/chart.js';
 import { appsPane } from './monitor.apps.js';
 import { fpsView } from '../ui/fps.js';
 
-let root, panes = {}, tab, subs = { procs: null, ping: null };
+let root, panes = {}, tab, tabPicker, subs = { procs: null, ping: null };
 
 // ================================================================ overview
 
@@ -82,17 +82,21 @@ function gpuCard() {
   const powerRow = h('div.meter-row', h('div.row.sp', h('span.stat-k', '功耗'), powerT), power);
   const clkS = statLine('核心', clk), mclkS = statLine('記憶體', mclk), fanS = statLine('風扇', fan), encS = statLine('編碼 / 解碼', enc);
   const frameValue = h('b.num'), frameRow = statLine('程式 FPS', frameValue);
+  const screenValue = h('b.num'), screenRow = statLine('更新率', screenValue);
   const el = h('div.card.mon-card', { style: { gridArea: 'gpu' } },
     h('div.card-title', h('span', { html: icon('gpu') }), name),
-    h('div.mon-top', ring, h('div.mon-side', tempRow, vramRow, powerRow, h('div.stats4', clkS, mclkS, fanS, encS), frameRow)),
+    h('div.mon-top', ring, h('div.mon-side', tempRow, vramRow, powerRow, h('div.stats4', clkS, mclkS, fanS, encS))),
+    h('div.stats2', frameRow, screenRow),
     canvas);
   const ch = spark(canvas, { colors: ['--accent', '--warn'], max: 100, points: 90 });
   const show = (node, on) => { node.style.display = on ? '' : 'none'; };
   el.setStatic = (s) => { const g = s.gpus && s.gpus[0]; name.textContent = g ? g.name : 'GPU'; };
   el.update = (s) => {
-    const frame = fpsView(live.fps, live.fpsInfo, s.hz);
+    const frame = fpsView(live.fps, live.fpsInfo, s.hz, s.display);
     frameValue.textContent = frame.active ? frame.value : frame.label;
     frameRow.title = frame.title;
+    screenValue.textContent = frame.refresh;
+    show(screenRow, !!frame.refresh);
     const g = s.gpu && s.gpu[0];
     if (!g) return;
     el.querySelector('.ring-val').innerHTML = `${g.util ?? 0}<span class="unit">%</span>`;
@@ -246,6 +250,7 @@ function sysCard() {
 
 function overview() {
   const cards = [cpuCard(), gpuCard(), memCard(), diskCard(), netCard(), sysCard()];
+  ['cpu', 'gpu', 'ram'].forEach((id, i) => { cards[i].dataset.hardware = id; });
   const el = h('div.mon-grid', cards);
   const applyStatic = (s) => {
     if (!s) return;
@@ -265,6 +270,7 @@ function overview() {
 
 function setTab(t) {
   tab = t === 'apps' ? 'apps' : 'overview';
+  tabPicker.setValue(tab);
   store.set('monitor.tab', tab);
   for (const k in panes) panes[k].classList.toggle('hidden', k !== tab);
   popIn(panes[tab]);
@@ -284,19 +290,24 @@ export default {
     root = el;
     el.classList.add('monitor-page');
     tab = store.get('monitor.tab') === 'apps' ? 'apps' : 'overview';
-    const seg = segmented({
+    tabPicker = segmented({
       options: [{ value: 'overview', label: '總覽', icon: 'pulse' }, { value: 'apps', label: '程式', icon: 'apps' }],
       value: tab, onChange: setTab,
     });
     panes = { overview: overview(), apps: appsPane() };
-    el.append(h('div.page-head', seg), h('div.mon-body', panes.overview, panes.apps));
+    el.append(h('div.page-head', tabPicker), h('div.mon-body', panes.overview, panes.apps));
     for (const k in panes) panes[k].classList.toggle('hidden', k !== tab);
     const onStats = throttle((s) => { if (tab === 'overview' && root.classList.contains('on')) panes.overview.update(s); }, 300);
     live.on('stats', onStats);
     if (live.stats) panes.overview.update(live.stats);
     live.on('procs', (p) => { if (tab === 'apps') panes.apps.update(p); });
   },
-  show() {
+  show(opts) {
+    if (['cpu', 'gpu', 'ram'].includes(opts?.hardware)) {
+      if (tab !== 'overview') setTab('overview');
+      const card = panes.overview.querySelector('[data-hardware="' + opts.hardware + '"]');
+      panes.overview.scrollTop = card.offsetTop;
+    }
     setTimeout(syncSubs, 0);
     if (live.stats) panes.overview.update(live.stats);
   },

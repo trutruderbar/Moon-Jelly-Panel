@@ -77,12 +77,11 @@ namespace JellyPanel
         DateTime fgSince = DateTime.UtcNow;
 
         /// <summary>每一秒記一次前景視窗屬於哪個程式；按天統計，排除自己與桌面。</summary>
-        void TrackForeground()
+        void TrackForeground(IntPtr fg)
         {
             try
             {
                 string img = null, path = null;
-                var fg = Native.GetForegroundWindow();
                 if (fg != IntPtr.Zero)
                 {
                     int pid;
@@ -121,26 +120,30 @@ namespace JellyPanel
 
         // ------------------------------------------------------------------ 螢幕更新率 (Hz)
 
-        /// <summary>主螢幕目前的更新率（Hz）；遊戲切換解析度/更新率時會跟著變。</summary>
-        public static int ScreenHz()
+        string displayDevice;
+        internal string DisplayLabel { get; private set; }
+        internal int Hz { get; private set; }
+
+        internal void SampleDisplay(IntPtr window, bool refresh)
         {
             try
             {
+                var screen = window == IntPtr.Zero ? System.Windows.Forms.Screen.PrimaryScreen : System.Windows.Forms.Screen.FromHandle(window);
+                string device = screen == null ? null : screen.DeviceName.TrimEnd('\0');
+                if (!refresh && device == displayDevice) return;
+                displayDevice = device;
+                Hz = 0;
+                DisplayLabel = null;
+                if (string.IsNullOrEmpty(device)) return;
                 var dm = new Native.DEVMODE();
                 dm.dmSize = (ushort)Marshal.SizeOf(typeof(Native.DEVMODE));
-                dm.dmDriverExtra = 0;
-                if (Native.EnumDisplaySettings(null, Native.ENUM_CURRENT_SETTINGS, ref dm) && dm.dmDisplayFrequency > 1)
-                    return (int)dm.dmDisplayFrequency;
+                if (!Native.EnumDisplaySettings(device, Native.ENUM_CURRENT_SETTINGS, ref dm) || dm.dmDisplayFrequency <= 1) return;
+                const string prefix = @"\\.\DISPLAY";
+                DisplayLabel = device.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "螢幕 " + device.Substring(prefix.Length) : device;
+                Hz = (int)dm.dmDisplayFrequency;
             }
-            catch { }
-            return 0;
+            catch { displayDevice = null; DisplayLabel = null; Hz = 0; }
         }
-
-        static int hzCache;
-
-        void SampleHz() { hzCache = ScreenHz(); }
-
-        public int Hz { get { return hzCache; } }
 
         public Dictionary<string, object> GetStatic()
         {
@@ -161,18 +164,19 @@ namespace JellyPanel
                 long t0 = sw.ElapsedMilliseconds;
                 try
                 {
+                    var foreground = Native.GetForegroundWindow();
+                    SampleDisplay(foreground, tick % 15 == 0);
                     var stats = Collect(tick);
                     if (!running) break;
                     if (OnStats != null) OnStats(stats);
                     if (WantProcs && tick % 2 == 0 && OnProcs != null) OnProcs(procs.Collect(logical));
-                    TrackForeground();
-                    if (tick % 15 == 0) SampleHz();
+                    TrackForeground(foreground);
                     // Fullscreen detection controls game mode only. FPS also supports windowed games.
                     int quns;
                     bool fsGame = Native.SHQueryUserNotificationState(out quns) == 0 && quns == 3; // QUNS_RUNNING_D3D_FULL_SCREEN
                     GameMode.Auto(fsGame);
                     int fpsPid = 0;
-                    Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out fpsPid);
+                    Native.GetWindowThreadProcessId(foreground, out fpsPid);
                     if (fpsPid <= 4 || ProcInfo.IsOwn(fpsPid)) fpsPid = 0;
                     string fpsName = fpsPid > 4 ? Path.GetFileName(ProcInfo.PathOf(fpsPid)) ?? ("PID " + fpsPid) : null;
                     if (new[] { "explorer.exe", "dwm.exe", "StartMenuExperienceHost.exe", "SearchHost.exe", "LockApp.exe", "TextInputHost.exe" }.Contains(fpsName, StringComparer.OrdinalIgnoreCase)) fpsPid = 0;
@@ -433,8 +437,8 @@ namespace JellyPanel
                 { "pct", ms.dwMemoryLoad },
                 { "commitTotal", (long)ms.ullTotalPageFile }, { "commitUsed", (long)(ms.ullTotalPageFile - ms.ullAvailPageFile) } };
 
-            // 螢幕更新率（每 15 秒取樣一次）
-            d["hz"] = hzCache;
+            d["hz"] = Hz;
+            d["display"] = DisplayLabel;
 
             // temperatures / fans from Libre/Open Hardware Monitor when available
             var hw = HardwareSensors();

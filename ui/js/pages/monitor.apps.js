@@ -1,7 +1,7 @@
 // 監控頁「程式」分頁：行程列表、詳細資料、按欄位排序（從 monitor.js 拆出）。
 import { h, fmtBytes, fmtRateParts, clamp } from '../core/util.js';
 import { icon } from '../core/icons.js';
-import { live } from '../core/live.js';
+import { live, recordSample } from '../core/live.js';
 import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
 import { popIn } from '../core/spring.js';
@@ -32,6 +32,7 @@ export function appsPane() {
   const el = h('div.apps-pane', usageLine, h('div.row.apps-head', h('span', { html: icon('sort') }), sort, h('span.sp'), count), header, list);
   const rows = new Map();
   let last = [];
+  let lastSample = null;
   // A7 今日前景：最常用的程式與累計時間
   const loadUsage = async () => {
     try {
@@ -66,7 +67,8 @@ export function appsPane() {
     const first = new Map();
     for (const [pid, r] of rows) if (r.isConnected) first.set(pid, r.getBoundingClientRect().top);
     const keep = new Set(sorted.map((p) => p.pid));
-    for (const [pid, r] of rows) if (!keep.has(pid)) { r.remove(); rows.delete(pid); }
+    for (const [pid, r] of rows) if (!keep.has(pid)) { r.remove(); rows.delete(pid); procHist.delete(pid); }
+    const now = Date.now();
     const memMax = Math.max(...procs.map((p) => p.mem), 1);
     const diskMax = Math.max(...procs.map((p) => p.disk), 1024 * 1024);
     sorted.forEach((p) => {
@@ -81,11 +83,13 @@ export function appsPane() {
       set('disk', p.disk > 0 ? fmtRateParts(p.disk).join(' ') : '0', p.disk / diskMax);
       r.classList.toggle('sorted-' + key, true);
       list.appendChild(r);
-      const hist = procHist.get(p.pid) || { cpu: [], mem: [], gpu: [] };
-      hist.cpu.push(p.cpu); hist.mem.push(p.mem / 1048576); hist.gpu.push(p.gpu);
-      for (const k in hist) if (hist[k].length > 60) hist[k].shift();
-      procHist.set(p.pid, hist);
+      if (!force) {
+        const hist = procHist.get(p.pid) || { cpu: [], gpu: [] };
+        recordSample(hist, p, hist.cpu.length ? now - lastSample : 0, 2000, 60);
+        procHist.set(p.pid, hist);
+      }
     });
+    if (!force) lastSample = now;
     for (const [pid, r] of rows) {
       const old = first.get(pid);
       if (old == null) continue;

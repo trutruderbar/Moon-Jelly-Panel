@@ -26,6 +26,7 @@ namespace JellyPanel
             var settings = new Dictionary<string, object>
             {
                 { "theme", "night" }, { "soundVol", .25 }, { "game.auto", false },
+                { "dock.pins", new object[] { "youtube", "play", "media" } },
                 { "win.screen", "old machine" }, { "weather.cache", "cached" }, { "browser.lastUrl", "https://private.invalid/" }, { "remote.token", "private" },
                 { "deck", new List<object> { new Dictionary<string, object> { { "id", "one" }, { "label", "測試按鈕" },
                     { "action", new Dictionary<string, object> { { "type", "keys" }, { "keys", new object[] { "ctrl", "C" } } } } } } }
@@ -51,6 +52,9 @@ namespace JellyPanel
         {
             var package = BackupPackage.Parse(Json.Serialize(BackupDocument()));
             Check(Json.Str(package.Settings, "theme") == "night", "portable settings must roundtrip");
+            Check(Json.List(package.Settings, "dock.pins").Cast<string>().SequenceEqual(new[] { "youtube", "play", "media" }), "compact pin order must survive export and import");
+            RejectBackup(d => Json.Obj(d["settings"])["dock.pins"] = new[] { "home", "home", "media" }, "duplicate dock pins must be rejected");
+            RejectBackup(d => Json.Obj(d["settings"])["dock.pins"] = new[] { "home", "invalid", "media" }, "unknown dock page must be rejected");
             Check(!package.Settings.ContainsKey("win.screen") && !package.Settings.ContainsKey("weather.cache") && !package.Settings.ContainsKey("remote.token") && !package.Settings.ContainsKey("browser.lastUrl"), "machine state, caches and pairing data must be excluded");
             Check(package.Deck.Count == 1 && package.Notes.Count == 1 && package.DrawingWidth == 4 && package.DrawingHeight == 4, "all backup sections must roundtrip");
             Check(Json.Str(Json.Obj(Json.List(package.Preview(), "buttons")[0]), "detail") == "ctrl + C", "shortcut preview must expose the action target before restoring");

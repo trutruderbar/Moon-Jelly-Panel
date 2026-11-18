@@ -132,11 +132,17 @@ async function buildDefault() {
   return list;
 }
 
+let defaultDeckRequest = null;
 export async function deckButtons() {
-  let d = store.get('deck');
-  if (!Array.isArray(d)) {
-    d = await buildDefault();
-    store.set('deck', d);
+  const saved = store.get('deck');
+  if (Array.isArray(saved)) return saved;
+  if (!defaultDeckRequest) {
+    defaultDeckRequest = buildDefault().then(buttons => {
+      const current = store.get('deck');
+      if (Array.isArray(current)) return current;
+      store.set('deck', buttons);
+      return buttons;
+    }).finally(() => { defaultDeckRequest = null; });
   }
-  return d;
+  return defaultDeckRequest;
 }

@@ -5,6 +5,8 @@ import { sfx } from '../core/sound.js';
 import { go, currentPage } from '../core/router.js';
 import { bindDockGestures } from './dock-gesture.js';
 import { live } from '../core/live.js';
+import { store } from '../core/store.js';
+import { sheet } from './components.js';
 import * as bridge from '../core/bridge.js';
 import { SoftBody, paintJelly } from '../fx/softbody.js';
 import { cssVar } from '../core/util.js';
@@ -19,6 +21,71 @@ export const PAGES = [
   ['deck', 'grid', '快捷鍵'],
   ['play', 'gamepad', '遊樂場'],
 ];
+
+const defaultPins = ['home', 'monitor', 'youtube'];
+function compactPins() {
+  const stored = store.get('dock.pins');
+  const valid = Array.isArray(stored) ? stored.filter(id => PAGES.some(([page]) => page === id)) : [];
+  return [...new Set([...valid, ...defaultPins])].slice(0, 3);
+}
+
+function pagePicker(trigger, toggleWindow, onSettings) {
+  const pages = h('div.dock-page-grid');
+  const editor = h('div.dock-pin-editor', { hidden: true });
+  const edit = h('button.chip', { type: 'button', 'aria-expanded': 'false' }, '編輯常用');
+  const dialog = sheet({ title: '全部頁面', head: edit, body: [pages, editor],
+    onClose: () => { if (trigger.offsetWidth) trigger.focus({ preventScroll: true }); } });
+  dialog.el.classList.add('dock-picker');
+  dialog.el.setAttribute('role', 'dialog');
+  dialog.el.setAttribute('aria-modal', 'true');
+  dialog.el.setAttribute('aria-label', '全部頁面');
+  function destination(ic, label, action) {
+    return h('button.dock-destination', { type: 'button', onclick: () => { dialog.close(); action(); } },
+      h('span', { html: icon(ic) }), h('span', label));
+  }
+  for (const [id, ic, label] of PAGES) {
+    const button = destination(ic, label, () => go(id));
+    button.dataset.destination = id;
+    if (id === currentPage()) button.setAttribute('aria-current', 'page');
+    pages.append(button);
+  }
+  const fullscreen = live.win?.mode === 'fullscreen';
+  pages.append(destination(fullscreen ? 'shrink' : 'expand', fullscreen ? '視窗模式' : '全螢幕', toggleWindow),
+    destination('gear', '設定', onSettings));
+  const pins = compactPins();
+  const slots = pins.map((id, index) => {
+    const input = h('select.field', PAGES.map(([page, , label]) => h('option', { value: page }, label)));
+    input.value = id;
+    editor.append(h('label.dock-pin-slot', h('span', '入口 ' + (index + 1)), input));
+    input.addEventListener('change', () => {
+      const selected = input.value;
+      const other = pins.indexOf(selected);
+      if (other >= 0) pins[other] = pins[index];
+      pins[index] = selected;
+      slots.forEach((s, i) => { s.value = pins[i]; });
+      store.set('dock.pins', [...pins]);
+    });
+    return input;
+  });
+  edit.addEventListener('click', () => {
+    const editing = editor.hidden;
+    editor.hidden = !editing;
+    pages.hidden = editing;
+    edit.textContent = editing ? '完成' : '編輯常用';
+    edit.setAttribute('aria-expanded', String(editing));
+  });
+  dialog.el.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dialog.close(); }
+    if (e.key !== 'Tab') return;
+    const controls = [...dialog.el.querySelectorAll('button,select')].filter(b => b.offsetHeight);
+    const end = e.shiftKey ? controls[0] : controls[controls.length - 1];
+    if (document.activeElement === end) {
+      e.preventDefault();
+      (e.shiftKey ? controls[controls.length - 1] : controls[0]).focus();
+    }
+  });
+  (pages.querySelector('[aria-current]') || edit).focus({ preventScroll: true });
+}
 
 export function initDock({ onSettings }) {
   const dock = document.getElementById('dock');
@@ -35,18 +102,21 @@ export function initDock({ onSettings }) {
     try { bridge.send('app.log', { msg: 'dock-down x=' + Math.round(e.clientX) + ' y=' + Math.round(e.clientY) + ' type=' + (e.pointerType || '?') }); } catch { }
   }, true);
   for (const [id, ic, label] of PAGES) {
-    const b = h('button.dock-item', { dataset: { page: id }, title: label, html: icon(ic) });
+    const b = h('button.dock-item', { dataset: { page: id }, title: label, 'aria-label': label, html: icon(ic) }, h('span.dock-label', label));
     rail.appendChild(b);
     items[id] = b;
   }
-  rail.appendChild(h('div.dock-spacer'));
+  const all = h('button.dock-item.dock-all', { type: 'button', 'aria-haspopup': 'dialog', title: '全部頁面', html: icon('grid') }, h('span.dock-label', '全部'));
+  rail.append(all, h('div.dock-spacer'));
   const modeBtn = h('button.dock-item', { title: '全螢幕 / 視窗', html: icon('shrink') });
   const setBtn = h('button.dock-item', { title: '設定', html: icon('gear') });
-  onTap(modeBtn, async () => {
+  const toggleWindow = async () => {
     tapSfx();
     try { live.win = await bridge.call('win.mode', { mode: 'toggle' }); live.emit('win', live.win); } catch { /* ignore */ }
-  });
+  };
+  onTap(modeBtn, toggleWindow);
   onTap(setBtn, () => { tapSfx(); onSettings(); });
+  all.addEventListener('click', () => pagePicker(all, toggleWindow, onSettings));
   rail.append(h('div.dock-bottom', modeBtn, setBtn));
   dock.appendChild(rail);
 
@@ -68,24 +138,41 @@ export function initDock({ onSettings }) {
   };
   const moveTo = (id) => {
     const b = items[id];
-    for (const k in items) items[k].classList.toggle('active', k === id);
-    if (!b) { goo.style.opacity = shine.style.opacity = '0'; return; }
+    for (const k in items) {
+      items[k].classList.toggle('active', k === id);
+      if (k === id) items[k].setAttribute('aria-current', 'page');
+      else items[k].removeAttribute('aria-current');
+    }
+    all.classList.toggle('active', !!b && !b.offsetHeight);
+    if (!b || all.offsetHeight) { goo.style.opacity = shine.style.opacity = '0'; return; }
     goo.style.opacity = shine.style.opacity = '';
     target = b.offsetTop + (b.offsetHeight - 58) / 2;
     if (first) { s1.y = s2.y = target; first = false; }
     if (!running) running = loop(tick);
   };
+  const compactLayout = matchMedia('(max-height: 640px)');
+  const syncPins = () => {
+    const pins = compactPins();
+    for (const [id, button] of Object.entries(items)) button.classList.toggle('dock-pinned', pins.includes(id));
+    // Native Tab navigation follows DOM order, including after editing pins or rotating the panel.
+    for (const id of compactLayout.matches ? pins : Object.keys(items)) rail.insertBefore(items[id], all);
+    moveTo(currentPage());
+  };
+  syncPins();
+  compactLayout.addEventListener('change', syncPins);
+  store.on('dock.pins', syncPins);
   live.on('page', moveTo);
   bindDockGestures(rail, {
     preview: moveTo,
     current: currentPage,
+    horizontal: () => matchMedia('(max-height: 280px)').matches,
     select(id) {
       tapSfx();
       try { bridge.send('app.log', { msg: 'dock-go ' + id }); } catch { }
       go(id);
     },
   });
-  new ResizeObserver(() => { const a = rail.querySelector('.dock-item.active'); if (a) moveTo(a.dataset.page); }).observe(rail);
+  new ResizeObserver(() => moveTo(currentPage())).observe(rail);
 
   initLogo(logo.firstChild);
 }

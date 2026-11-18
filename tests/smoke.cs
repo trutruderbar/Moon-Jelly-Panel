@@ -98,6 +98,7 @@ namespace JellyPanel
 
         static async Task DockChecks(WebView2 web)
         {
+            await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", "{\"width\":1280,\"height\":800,\"deviceScaleFactor\":1,\"mobile\":false}");
             await web.CoreWebView2.ExecuteScriptAsync("(async()=>{await(await import('./js/core/router.js')).go('home')})()");
             await WaitScript(web, "document.querySelector('.dock-item.active')?.dataset.page==='home'", "dock home");
             var points = Json.Obj(Json.Parse(await web.CoreWebView2.ExecuteScriptAsync(@"(() => {
@@ -123,6 +124,7 @@ namespace JellyPanel
                 await DockTouch(web, Json.Num(points, "x"), y, Json.Num(points, "x"), y);
                 await WaitScript(web, "document.querySelector('.dock-item.active')?.dataset.page==='" + id + "'", "repeated dock touch " + id);
             }
+            await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
             Console.WriteLine("Dock touch passed: Chromium drag, gap/padding hit target, and six alternating taps with a retained secondary WebView2.");
         }
 
@@ -149,11 +151,11 @@ namespace JellyPanel
             await web.CoreWebView2.ExecuteScriptAsync(@"(async()=>{
                 const {live}=await import('./js/core/live.js');
                 await(await import('./js/core/router.js')).go('home');
-                live.stats.hz=144; live.fps=-1;
+                live.stats.hz=144; live.stats.display='螢幕 2'; live.fps=-1;
                 live.fpsInfo={source:'PresentMon',state:'permission',detail:'test permission denied'};
             })()");
             typeof(MainForm).GetMethod("PostEvent", Instance).Invoke(form, new object[] { "fps", new Dictionary<string, object> { { "source", "PresentMon" }, { "state", "permission" }, { "f", -1 }, { "detail", "test permission denied" } } });
-            await WaitScript(web, "document.querySelector('.clock-fps').textContent.includes('需要權限') && document.querySelector('.clock-fps b').textContent==='—' && document.querySelector('.clock-fps small').textContent==='螢幕 144 Hz'", "separate unavailable FPS and refresh rate");
+            await WaitScript(web, "document.querySelector('.clock-fps').textContent.includes('需要權限') && document.querySelector('.clock-fps b').textContent==='—' && document.querySelector('.clock-fps small').textContent==='螢幕 2 · 144 Hz'", "separate unavailable FPS and target monitor refresh rate");
             using (var image = File.Create(Path.Combine(Log.Root, "fps-permission.png"))) await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
             typeof(MainForm).GetMethod("PostEvent", Instance).Invoke(form, new object[] { "fps", new Dictionary<string, object> { { "source", "PresentMon" }, { "state", "live" }, { "f", 83 }, { "name", "game.exe" }, { "detail", "fixture: 83 FPS" } } });
             await WaitScript(web, "document.querySelector('.clock-fps b').textContent==='83' && document.querySelector('.clock-fps').textContent.includes('程式 FPS')", "live process FPS distinct from Hz");
@@ -274,7 +276,7 @@ namespace JellyPanel
             var form = new MainForm { Opacity = 0, ShowInTaskbar = false };
             Application.ThreadException += (s, e) => { failure = e.Exception; form.Dispose(); };
             // The full normal run includes the music/arcade viewport captures; the focused run is shorter.
-            var watchdog = new Timer { Interval = Environment.GetEnvironmentVariable("JELLY_TEST_ONLINE_YOUTUBE") == "1" ? 90000 : arcadeOnly ? 45000 : 75000 };
+            var watchdog = new Timer { Interval = Environment.GetEnvironmentVariable("JELLY_TEST_ONLINE_YOUTUBE") == "1" ? 115000 : arcadeOnly ? 45000 : 100000 };
             watchdog.Tick += (s, e) => { failure = new TimeoutException("WebView2 smoke test timed out"); form.Dispose(); };
             watchdog.Start();
             form.Shown += async (s, e) =>
@@ -304,7 +306,7 @@ namespace JellyPanel
                     await BrowserChecks(form);
                     await DockChecks(web);
                     await FpsChecks(form, web);
-                    if (!restoring) { await RemoteUiChecks(form); await MusicUiChecks(form); await ArcadeUiChecks(web); }
+                    if (!restoring) { await HomeChecks(form, web); await RemoteUiChecks(form); await MusicUiChecks(form); await ArcadeUiChecks(web); }
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }

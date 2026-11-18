@@ -2,7 +2,7 @@
 import * as bridge from './bridge.js';
 
 const subs = new Map();
-const HIST = 120;
+let lastStatsAt = null;
 
 export const live = {
   stats: null,
@@ -57,26 +57,28 @@ export const live = {
   },
 };
 
-function push(arr, v) {
-  arr.push(v);
-  if (arr.length > HIST) arr.shift();
+// Slots represent sampling intervals. A missing reading occupies time without becoming zero.
+export function recordSample(history, values, elapsed, period = 1000, limit = 120) {
+  const slots = Math.max(1, Math.round(elapsed / period));
+  for (const [key, series] of Object.entries(history)) {
+    if (elapsed < 0 || slots >= limit) series.length = 0;
+    else {
+      const overflow = series.length + slots - limit;
+      if (overflow > 0) series.splice(0, overflow);
+      for (let i = 1; i < slots; i++) series.push(null);
+    }
+    const value = values[key];
+    series.push(Number.isFinite(value) && value >= 0 ? value : null);
+  }
 }
 
 bridge.on('stats', (d) => {
-  const h = live.hist;
-  if (!live.stats) {
-    // Start charts as a flat line at the current value instead of empty.
-    const fill = (arr, v) => { for (let i = 0; i < 40; i++) arr.push(v); };
-    if (d.cpu) fill(h.cpu, d.cpu.total);
-    if (d.mem) fill(h.mem, d.mem.pct);
-    if (d.gpu && d.gpu[0]) { fill(h.gpu, d.gpu[0].util || 0); fill(h.gpuTemp, d.gpu[0].temp || 0); }
-    if (d.net) { fill(h.down, 0); fill(h.up, 0); }
-  }
+  const at = Number.isFinite(d.t) ? d.t : Date.now();
+  const gpu = d.gpu?.[0];
+  recordSample(live.hist, { cpu: d.cpu?.total, mem: d.mem?.pct, gpu: gpu?.util, gpuTemp: gpu?.temp,
+    down: d.net?.down, up: d.net?.up, ping: d.net?.ping }, at - (lastStatsAt ?? at));
+  lastStatsAt = at;
   live.stats = d;
-  if (d.cpu) push(h.cpu, d.cpu.total);
-  if (d.mem) push(h.mem, d.mem.pct);
-  if (d.gpu && d.gpu[0]) { push(h.gpu, d.gpu[0].util || 0); push(h.gpuTemp, d.gpu[0].temp || 0); }
-  if (d.net) { push(h.down, d.net.down); push(h.up, d.net.up); if (d.net.ping >= 0) push(h.ping, d.net.ping); }
   live.emit('stats', d);
 });
 

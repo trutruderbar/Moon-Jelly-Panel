@@ -151,6 +151,30 @@ test('dock accepts keyboard and click fallback without requiring a pointer seque
   assert.deepEqual(d.selections, ['draw', 'home', 'monitor']);
 });
 
+test('concurrent visits build the default deck once and preserve edits made during discovery', async () => {
+  let deck, pinRequests = 0, writes = 0, releasePins;
+  const pins = new Promise(resolve => { releasePins = resolve; });
+  const ctx = vm.createContext({
+    store: { get: () => deck, set: (key, value) => { writes++; deck = value; } },
+    bridge: { call: key => {
+      if (key === 'sys.pinned') { pinRequests++; return pins; }
+      assert.equal(key, 'sys.apps');
+      return Promise.resolve([]);
+    } },
+    uid: () => 'fixture', structuredClone,
+  });
+  vm.runInContext(script('ui/js/core/actions.js'), ctx);
+  const readDeck = vm.runInContext('deckButtons', ctx);
+  const home = readDeck(), shortcuts = readDeck();
+  await settle();
+  assert.equal(pinRequests, 1);
+  deck = [{ id: 'my-shortcut' }];
+  releasePins([]);
+  assert.strictEqual(await home, deck);
+  assert.strictEqual(await shortcuts, deck);
+  assert.equal(writes, 0);
+});
+
 test('all UI modules parse and their relative imports exist', () => {
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.js') ? [path.join(dir, e.name)] : []);
   for (const file of walk(path.join(root, 'ui'))) {
@@ -170,6 +194,7 @@ test('FPS shows only live PresentMon data and always keeps monitor Hz separate',
   const live = { source: 'PresentMon', state: 'live', name: 'game.exe', detail: 'Present timing' };
   assert.equal(view(83, live, 144).value, '83');
   assert.equal(view(83, live, 144).refresh, '螢幕 144 Hz');
+  assert.equal(view(83, live, 165, '螢幕 2').refresh, '螢幕 2 · 165 Hz');
   assert.equal(view(83, live, 144).active, true);
   for (const state of ['waiting', 'sampling', 'permission', 'unsupported', 'unavailable', 'disabled']) {
     const missing = view(144, { ...live, state }, 144);
@@ -183,6 +208,44 @@ test('FPS shows only live PresentMon data and always keeps monitor Hz separate',
   assert.equal(view(144, null, 144).value, '—');
   assert.equal(view(144, { ...live, source: 'capture' }, 144).value, '—');
   for (const invalid of [0, -1, NaN, Infinity, '144']) assert.equal(view(invalid, live, 144).value, '—');
+});
+
+test('system history starts with real samples and leaves measured time gaps empty', () => {
+  const handlers = new Map();
+  const ctx = vm.createContext({ bridge: { on: (key, cb) => handlers.set(key, cb) } });
+  vm.runInContext(script('ui/js/core/live.js'), ctx);
+  const history = vm.runInContext('live.hist', ctx);
+  const sample = (t, value) => handlers.get('stats')({ t, cpu: { total: value }, gpu: [{ util: 0 }] });
+  sample(1000, 17);
+  assert.deepEqual([...history.cpu], [17]);
+  assert.deepEqual([...history.gpu], [0]);
+  assert.deepEqual([...history.gpuTemp], [null]);
+  sample(2000, 18);
+  sample(5000, 22);
+  assert.deepEqual([...history.cpu], [17, 18, null, null, 22]);
+  sample(605000, 11);
+  assert.deepEqual([...history.cpu], [11]);
+  for (let i = 1; i <= 145; i++) sample(605000 + 1000 * i, i);
+  assert.equal(history.cpu.length, 120);
+  assert.equal(history.cpu[0], 26);
+  sample(1000, 9);
+  assert.deepEqual([...history.cpu], [9]);
+});
+
+test('spark draws isolated observations and never joins a line across missing samples', () => {
+  const strokes = [], dots = [];
+  let segment = [];
+  const pen = { clearRect() {}, beginPath() { segment = []; }, moveTo(x, y) { segment.push([x,y]); },
+    bezierCurveTo(a,b,c,d,x,y) { segment.push([x,y]); }, stroke() { strokes.push([...segment]); },
+    arc(x,y) { dots.push([x,y]); }, fill() {} };
+  const ctx = vm.createContext({ fitCanvas: () => ({ ctx: pen, w: 160, h: 40 }), cssVar: () => '#ff88aa' });
+  vm.runInContext(script('ui/js/ui/chart.js'), ctx);
+  const chart = vm.runInContext('spark(null, { max: 100, fill: false, points: 6 })', ctx);
+  chart.draw([[10]]);
+  assert.equal(dots.length, 1);
+  chart.draw([[10, 20, null, null, 40, 50]]);
+  assert.deepEqual(strokes.map(s => s.length), [2, 2]);
+  assert.ok(strokes[0][1][0] < strokes[1][0][0]);
 });
 
 function browserPage(hostname = 'www.youtube.com') {

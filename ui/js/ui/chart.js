@@ -29,33 +29,44 @@ export function spark(canvas, { colors = ['--accent'], max = null, minMax = 1, f
     }
     series.forEach((data, si) => {
       const d = data.slice(-points);
-      if (d.length < 2) return;
       const col = cssVar(colors[si] || colors[0]) || '#ff6ea2';
-      const pts = d.map((v, i) => [((i + (points - d.length)) / (points - 1)) * w, h - 3 - (Math.min(v, m) / m) * (h - 8)]);
-      if (fill) {
-        ctx.beginPath();
-        curve(ctx, pts);
-        ctx.lineTo(pts[pts.length - 1][0], h);
-        ctx.lineTo(pts[0][0], h);
-        ctx.closePath();
-        const g = ctx.createLinearGradient(0, 0, 0, h);
-        g.addColorStop(0, rgba(col, 0.32));
-        g.addColorStop(1, rgba(col, 0));
-        ctx.fillStyle = g;
-        ctx.fill();
-      }
-      ctx.beginPath();
-      curve(ctx, pts);
       ctx.strokeStyle = col;
       ctx.lineWidth = width;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.stroke();
-      const lp = pts[pts.length - 1];
-      ctx.beginPath();
-      ctx.arc(lp[0] - 3, lp[1], 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = col;
-      ctx.fill();
+      let area;
+      if (fill) {
+        area = ctx.createLinearGradient(0, 0, 0, h);
+        area.addColorStop(0, rgba(col, 0.32));
+        area.addColorStop(1, rgba(col, 0));
+      }
+      let segment = [];
+      for (let i = 0; i < d.length; i++) {
+        if (!Number.isFinite(d[i])) continue;
+        const x = 3.5 + (i + points - d.length) / (points - 1) * Math.max(0, w - 7);
+        const y = h - 4 - Math.min(d[i], m) / m * (h - 8);
+        segment.push([x, y]);
+        if (Number.isFinite(d[i + 1])) continue;
+        if (segment.length > 1) {
+          ctx.beginPath();
+          curve(ctx, segment);
+          ctx.stroke();
+          if (area) {
+            ctx.lineTo(x, h);
+            ctx.lineTo(segment[0][0], h);
+            ctx.closePath();
+            ctx.fillStyle = area;
+            ctx.fill();
+          }
+        }
+        if (segment.length === 1 || i === d.length - 1) {
+          ctx.beginPath();
+          ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+        }
+        segment = [];
+      }
     });
   }
 

@@ -1,5 +1,14 @@
 # Jelly Panel changes
 
+## 1.8.0.0 — 2026-11-18
+
+- Start hardware and process graphs at the first measured sample. Keep real zero values, draw isolated readings as points and leave gaps when an interval or a sensor reading is missing. Sorting the process table preserves its observations.
+- Show the frontmost window's display number and current Hz beside the independent PresentMon FPS reading. A window moving to a different display picks up that display's rate on the next sample.
+- Pause home clock, playback interpolation, meter subscriptions and card updates when navigating away, hiding the document or opening a panel overlay. Returning shows the current state immediately. A single tap on a home CPU, GPU or memory card opens its detail in Monitor.
+- Give short windows three configurable page buttons and an All Pages picker with access to every section, settings and display mode. Save the pin order in portable backups. Very short windows move the dock to the bottom. Narrow layouts give the clock a full row and let Monitor scroll to the selected hardware.
+
+Validation used 77 JavaScript tests, 250 native checks and normal-close and restore runs in WebView2. The six-second hidden-home test counted zero clock, playback and CPU card updates, and resuming showed the expected playback time. A test window crossed three physical outputs reporting 60, 60 and 180 Hz. Navigation checks covered 100%, 125% and 150% emulated scale, portrait, touch input, key activation, focus return and single-tap hardware navigation. The display test used a test window. Physical touchscreen behavior and Minecraft frame capture still require a device session.
+
 ## 1.7.3.0 — 2026-11-18
 
 - Give Minesweeper a separate square board frame and a separate control card instead of one wide outer card. Derive both display dimensions from one square aspect ratio; remove independent height caps that made the zoomed viewport rectangular. Zoom changes only its content size, while the display frame keeps the same dimensions.

@@ -9,7 +9,7 @@ import { wobble, popIn, squish } from '../core/spring.js';
 import * as bridge from '../core/bridge.js';
 import { jellyCup } from '../ui/gauge.js';
 import { spark } from '../ui/chart.js';
-import { knob, sheet, toast, emptyState, confirmSheet } from '../ui/components.js';
+import { knob, sheet, toast, emptyState } from '../ui/components.js';
 import { createPet, getPet, onPetChange, xpFor } from '../pet/pet.js';
 import { deckButtons, runAction, appIconUrl, buttonImage, mediaApps } from '../core/actions.js';
 import { artUrl, dominantColor, sourceBadge } from '../core/art.js';
@@ -17,51 +17,79 @@ import { go } from '../core/router.js';
 import { showStandby } from '../fx/standby.js';
 import { fpsView } from '../ui/fps.js';
 
-const unsubs = [];
-let parts = null;
+const visibleTasks = [];
+let cleanups = [], shown = false, active = false;
 let notesFlush = null;
 
-// ---- 天氣 (C3) 移到 ui/weather.js；時鐘卡透過 weatherNow() 取值
+function syncActivity() {
+  const next = shown && !document.hidden && !(live.overlays > 0);
+  if (active === next) return;
+  active = next;
+  if (active) cleanups = visibleTasks.flatMap(start => start());
+  else for (const stop of cleanups.splice(0)) stop();
+}
 
 function clockCard() {
   const time = h('div.clock-time.num');
   const sec = h('div.clock-sec.num');
   const date = h('div.clock-date');
-  const fps = h('div.clock-fps');
-  const up = h('div.clock-up');
+  const value = h('b'), label = h('span'), refresh = h('small');
+  const fps = h('div.clock-fps', { html: icon('gamepad') }, value, label, refresh);
+  const uptime = h('span'), weather = h('span.clock-batt'), battery = h('span.clock-batt');
+  const up = h('div.clock-up', { html: icon('clock') }, uptime, weather, battery);
   const el = h('div.card.clock', { style: { gridArea: 'clock' } },
     h('div.clock-row', time, sec), date, fps, up);
-  let lastMin = -1;
+  let lastMin = -1, nextWeatherAt = 0, batteryIcon = null;
+  const batteryMark = h('span'), batteryValue = h('span');
+  battery.append(batteryMark, batteryValue);
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const tick = () => {
     const d = new Date();
-    if (d.getMinutes() !== lastMin) {
-      lastMin = d.getMinutes();
+    const minute = Math.floor(d.getTime() / 60000);
+    if (minute !== lastMin) {
+      lastMin = minute;
       time.innerHTML = `${pad2(d.getHours())}<span class="colon">:</span>${pad2(d.getMinutes())}`;
       const hr = d.getHours();
       const greet = hr < 5 ? '夜深了' : hr < 11 ? '早安' : hr < 14 ? '午安' : hr < 18 ? '下午好' : '晚安';
       date.innerHTML = `${d.getMonth() + 1} 月 ${d.getDate()} 日　星期${WEEK[d.getDay()]}<span class="greet">${greet}</span>`;
-      if (lastMin % 1 === 0) popIn(time);
+      popIn(time);
     }
     sec.textContent = pad2(d.getSeconds());
-    const frame = fpsView(live.fps, live.fpsInfo, live.stats?.hz);
-    fps.innerHTML = `${icon('gamepad')}<b>${frame.value}</b><span>${frame.label}</span><small>${frame.refresh}</small>`;
-    fps.classList.toggle('on', frame.active);
-    fps.title = frame.title;
-    const s = live.stats;
-    if (s && s.sys) {
-      const b = s.battery;
-      const wx = weatherNow();
-      const w = wx ? `<span class="clock-batt">${WMO(wx.c)} ${wx.t}°C${wx.city ? '　' + wx.city : ''}</span>` : '';
-      up.innerHTML = `${icon('clock')}<span>已開機 ${fmtUptime(s.sys.uptime)}</span>` + w +
-        (b ? `<span class="clock-batt${b.pct <= 20 && !b.plugged ? ' low' : ''}">${icon(b.charging ? 'batteryCharge' : 'battery')}${b.pct}%</span>` : '');
+    if (d.getTime() >= nextWeatherAt) {
+      nextWeatherAt = d.getTime() + 30 * 60000;
+      fetchWeather();
     }
   };
-  tick();
-  onWeather(() => tick());
-  const offFps = live.on('fps', tick);
-  const timer = setInterval(tick, 1000);
+  const renderFrame = () => {
+    const frame = fpsView(live.fps, live.fpsInfo, live.stats?.hz, live.stats?.display);
+    setText(value, frame.value);
+    setText(label, frame.label);
+    setText(refresh, frame.refresh);
+    fps.classList.toggle('on', frame.active);
+    if (fps.title !== frame.title) fps.title = frame.title;
+  };
+  const renderInfo = () => {
+    const s = live.stats;
+    const b = s?.battery, wx = weatherNow();
+    up.hidden = !s?.sys;
+    if (s?.sys) setText(uptime, '已開機 ' + fmtUptime(s.sys.uptime));
+    weather.hidden = !wx;
+    if (wx) setText(weather, `${WMO(wx.c)} ${wx.t}°C${wx.city ? '　' + wx.city : ''}`);
+    battery.hidden = !b;
+    if (b) {
+      battery.classList.toggle('low', b.pct <= 20 && !b.plugged);
+      const mark = b.charging ? 'batteryCharge' : 'battery';
+      if (batteryIcon !== mark) { batteryMark.innerHTML = icon(mark); batteryIcon = mark; }
+      setText(batteryValue, b.pct + '%');
+    }
+  };
+  visibleTasks.push(() => {
+    tick(); renderFrame(); renderInfo();
+    const timer = setInterval(tick, 1000);
+    return [() => clearInterval(timer), live.on('fps', renderFrame),
+      live.on('stats', () => { renderInfo(); renderFrame(); }), onWeather(renderInfo)];
+  });
   el.addEventListener('click', () => { sfx.tap(); showStandby(); });
-  el.dispose = () => { clearInterval(timer); offFps(); };
   return el;
 }
 
@@ -78,7 +106,8 @@ function musicCard() {
   const body = h('div.np-body', h('div.np-info', src, title, artist), h('div.np-prog', bar, h('div.np-times', cur, dur)), h('div.np-ctl', prevBtn, playBtn, nextBtn));
   const empty = h('div.np-empty');
   const el = h('div.card.np', { style: { gridArea: 'music' } }, h('div.np-tint'), art, body, empty);
-  let artKey = null;
+  const unsetArt = Symbol('unrendered artwork');
+  let artKey = unsetArt;
 
   const cmd = (action) => { const s = live.session(); bridge.call('media.cmd', { action, id: s && s.id }).catch(() => {}); };
   playBtn.addEventListener('click', () => { cmd('toggle'); sfx.tap(); });
@@ -90,6 +119,7 @@ function musicCard() {
   // Launchers: the music apps this PC actually uses (see mediaApps), plus the built-in YouTube.
   const buildEmpty = async () => {
     const apps = await mediaApps(3);
+    if (!active || live.session()) return;
     const launchers = apps.map((a) => ({ label: a.name, img: appIconUrl(a.id, 48), run: () => runAction({ type: 'app', id: a.id }) }));
     launchers.push({ label: 'YouTube', ic: 'youtube', run: () => go('youtube') });
     empty.replaceChildren(
@@ -119,7 +149,7 @@ function musicCard() {
       art.style.backgroundImage = url ? `url("${url}")` : '';
       art.classList.toggle('noart', !url);
       art.innerHTML = url ? '' : icon('music');
-      if (url) dominantColor(url).then((c) => { if (artKey === s.art && c) el.style.setProperty('--tint', c); });
+      if (url) dominantColor(url).then((c) => { if (active && artKey === s.art && c) el.style.setProperty('--tint', c); });
       else el.style.removeProperty('--tint');
       squish(art, 0.12);
     }
@@ -133,10 +163,17 @@ function musicCard() {
     cur.textContent = fmtTime(p);
     dur.textContent = s.dur > 0 ? fmtTime(s.dur) : '';
   };
-  render();
-  const timer = setInterval(progress, 500);
-  unsubs.push(live.on('media', () => { render(); progress(); }));
-  el.dispose = () => clearInterval(timer);
+  visibleTasks.push(() => {
+    let timer = 0;
+    const sync = () => {
+      render(); progress();
+      if (live.session()?.status === 'playing') {
+        if (!timer) timer = setInterval(progress, 500);
+      } else { clearInterval(timer); timer = 0; }
+    };
+    sync();
+    return [live.on('media', sync), () => { clearInterval(timer); wasIdle = null; artKey = unsetArt; }];
+  });
   return el;
 }
 
@@ -165,9 +202,10 @@ function volumeCard() {
     wobble(kb, 0.08);
   });
   dev.addEventListener('click', () => pickOutput());
-  unsubs.push(live.on('audio', render));
-  unsubs.push(live.on('meters', (m) => kb.setLevel(Math.max(m.l, m.r))));
-  render();
+  visibleTasks.push(() => {
+    render();
+    return [live.on('audio', render), live.on('meters', m => kb.setLevel(Math.max(m.l, m.r))), bridge.subscribe('meters')];
+  });
   return el;
 }
 
@@ -206,9 +244,9 @@ export function pickOutput() {
 
 function cupCard(area, label, ic) {
   const cup = jellyCup({ label, icon: icon(ic) });
-  const el = h('div.card.cup-card', { style: { gridArea: area } }, cup);
+  const el = h('button.card.cup-card', { type: 'button', title: label + ' 詳細監控', style: { gridArea: area } }, cup);
   el.cup = cup;
-  el.addEventListener('dblclick', () => go('monitor'));
+  el.addEventListener('click', () => go('monitor', { hardware: area }));
   return el;
 }
 
@@ -251,9 +289,10 @@ function petCard() {
     food.firstChild.style.width = s.hunger + '%';
     lv.title = `${Math.floor(s.xp)} / ${xpFor(s.level)}`;
   };
-  render(getPet());
-  unsubs.push(onPetChange(render));
-  unsubs.push(store.on('pet.name', () => render(getPet())));
+  visibleTasks.push(() => {
+    render(getPet());
+    return [onPetChange(render), store.on('pet.name', () => render(getPet()))];
+  });
   return el;
 }
 
@@ -262,8 +301,11 @@ function deckCard() {
   const grid = h('div.quick-grid');
   const el = h('div.card.quick', { style: { gridArea: 'deck' } },
     h('div.card-title', h('span', { html: icon('grid') }), h('span', '快捷鍵'), h('span.sp'), h('button.chip', { onclick: () => go('deck') }, '全部', h('span', { html: icon('forward') }))), grid);
+  let revision = 0;
   const render = async () => {
+    const requested = ++revision;
     const btns = (await deckButtons()).slice(0, 10);
+    if (requested !== revision) return;
     grid.replaceChildren(...btns.map((b) => {
       const t = h('button.tile', { style: { '--c': b.color || 'var(--accent)' } },
         buttonImage(b, 64) ? h('img', { src: buttonImage(b, 64) }) : h('span.tile-ic', { html: icon(b.icon || 'sparkle') }),
@@ -272,8 +314,10 @@ function deckCard() {
       return t;
     }));
   };
-  render();
-  unsubs.push(store.on('deck', render));
+  visibleTasks.push(() => {
+    render();
+    return [store.on('deck', render), () => { revision++; }];
+  });
   return el;
 }
 
@@ -287,16 +331,11 @@ function mount(el) {
   const notes = notesCard();
   notesFlush = notes.flushNotes;
   grid.append(clockCard(), musicCard(), volumeCard(), cpu, gpu, ram, net, notes, petCard(), deckCard());
-  fetchWeather();
-  setInterval(fetchWeather, 30 * 60000);
   el.appendChild(grid);
-  parts = { cpu, gpu, ram, net };
   [...grid.children].forEach((c, i) => popIn(c, i * 45));
 
   // Machines without readable GPU numbers simply don't get a GPU cup; the other cups widen.
   const setGpuVisible = (on) => { gpu.style.display = on ? '' : 'none'; grid.classList.toggle('no-gpu', !on); };
-  setGpuVisible(!live.static || live.static.gpuLive !== false);
-  unsubs.push(live.on('static', (st) => setGpuVisible(st.gpuLive !== false)));
 
   const gb = (n) => (n / 1073741824).toFixed(1);
   const onStats = (s) => {
@@ -318,14 +357,19 @@ function mount(el) {
     if (s.mem) ram.cup.set(s.mem.pct, { subText: `${gb(s.mem.used)} / ${(s.mem.total / 1073741824).toFixed(0)} GB` });
     net.update(s);
   };
-  if (live.stats) onStats(live.stats);
-  unsubs.push(live.on('stats', onStats));
-  unsubs.push(live.on('theme', () => { cpu.cup.refreshTheme(); gpu.cup.refreshTheme(); ram.cup.refreshTheme(); }));
+  const refreshTheme = () => { cpu.cup.refreshTheme(); gpu.cup.refreshTheme(); ram.cup.refreshTheme(); };
+  visibleTasks.push(() => {
+    refreshTheme();
+    setGpuVisible(live.static?.gpuLive !== false);
+    if (live.stats) onStats(live.stats);
+    return [live.on('stats', onStats), live.on('theme', refreshTheme), live.on('static', st => setGpuVisible(st.gpuLive !== false))];
+  });
+  document.addEventListener('visibilitychange', syncActivity);
+  live.on('overlay', syncActivity);
 }
 
-let meterSub = null;
 export default {
   mount,
-  show() { meterSub = bridge.subscribe('meters'); },
-  hide() { if (meterSub) { meterSub(); meterSub = null; } if (notesFlush) notesFlush(); },
+  show() { shown = true; syncActivity(); },
+  hide() { shown = false; syncActivity(); if (notesFlush) notesFlush(); },
 };

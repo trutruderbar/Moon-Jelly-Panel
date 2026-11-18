@@ -11,8 +11,13 @@ namespace JellyPanel
         static async Task VideoKey(WebView2 browser, string key, string code, int virtualKey, int modifiers = 0)
         {
             foreach (string type in new[] { "keyDown", "keyUp" })
-                await browser.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", Json.Serialize(new Dictionary<string, object>
-                { { "type", type }, { "key", key }, { "code", code }, { "windowsVirtualKeyCode", virtualKey }, { "nativeVirtualKeyCode", virtualKey }, { "modifiers", modifiers } }));
+            {
+                var args = new Dictionary<string, object> { { "type", type }, { "key", key }, { "code", code },
+                    { "windowsVirtualKeyCode", virtualKey }, { "nativeVirtualKeyCode", virtualKey }, { "modifiers", modifiers } };
+                // Enter activates a native Chromium button on the character event produced by keydown.
+                if (type == "keyDown" && key == "Enter") args["text"] = "\r";
+                await browser.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", Json.Serialize(args));
+            }
         }
 
         static async Task VideoKeyboardChecks(WebView2 browser)

@@ -18,9 +18,10 @@ namespace JellyPanel
             "theme", "accent", "motion", "calm", "sound", "soundVol", "standby.min", "standby.style", "standby.dim",
             "photos.interval", "photos.shuffle", "viz.style", "pet.name", "pet", "best", "bubbles.total", "monitor.tab",
             "control.tab", "media.tab", "procs.sort", "net.pingHost", "media.apps", "note.last", "browser.bookmarks", "browser.keepAlive", "browser.lowDisk",
-            "alert.gpuTemp", "alert.mem", "alert.diskGB", "game.auto", "monitor.fps", "play.tab"
+            "alert.gpuTemp", "alert.mem", "alert.diskGB", "game.auto", "monitor.fps", "play.tab", "dock.pins"
         }, StringComparer.Ordinal);
         static readonly HashSet<string> ActionTypes = new HashSet<string>(new[] { "app", "url", "keys", "text", "media", "power", "page", "winmove", "http", "mic" });
+        static readonly HashSet<string> Pages = new HashSet<string>(new[] { "home", "monitor", "media", "youtube", "photos", "draw", "control", "deck", "play" });
         public Dictionary<string, object> Settings;
         public List<object> Deck, Notes;
         public byte[] Drawing;
@@ -59,6 +60,12 @@ namespace JellyPanel
                 if (new[] { "calm", "sound", "standby.dim", "photos.shuffle", "browser.keepAlive", "browser.lowDisk", "game.auto", "monitor.fps" }.Contains(item.Key))
                     Require(value is bool, item.Key + " 必須是開關值");
                 else if (new[] { "pet", "best" }.Contains(item.Key)) Require(value == null || Json.Obj(value) != null, item.Key + " 格式錯誤");
+                else if (item.Key == "dock.pins")
+                {
+                    Require(ArrayValue(value), "常用頁面必須是清單");
+                    var pins = ((IEnumerable)value).Cast<object>().Select(v => v as string).ToArray();
+                    Require(pins.Length == 3 && pins.Distinct().Count() == 3 && pins.All(Pages.Contains), "請選擇三個不同的常用頁面");
+                }
                 else if (item.Key == "browser.bookmarks")
                 {
                     Require(ArrayValue(value), "書籤格式錯誤");
@@ -116,7 +123,7 @@ namespace JellyPanel
                 }
                 if (type == "media") Require(new[] { "playpause", "prev", "next", "volup", "voldown", "volmute", "stop" }.Contains(Text(action, "key", 32, true)), "不支援的媒體動作");
                 if (type == "power") Require(new[] { "lock", "sleep", "hibernate", "signout", "restart", "shutdown", "displayoff" }.Contains(Text(action, "what", 32, true)), "不支援的電源動作");
-                if (type == "page") Require(new[] { "home", "monitor", "media", "youtube", "photos", "draw", "control", "deck", "play" }.Contains(Text(action, "page", 32, true)), "不支援的分頁");
+                if (type == "page") Require(Pages.Contains(Text(action, "page", 32, true)), "不支援的分頁");
                 if (type == "winmove") Require(new[] { "primary", "touch" }.Contains(Json.Str(action, "to", "primary")), "不支援的螢幕選擇");
             }
         }

@@ -136,15 +136,6 @@
   .tower-facts b { font-size: 21px; }
 }
 @media (max-height: 480px) {
-  :root { --dock-w: 64px; --pad: 8px; }
-  #dock { min-height: 0; }
-  .dock-rail { min-height: 0; padding: 6px 0; gap: 2px; }
-  .dock-logo { display: none; }
-  .dock-item { flex: 0 0 24px; width: 42px; height: 24px; border-radius: 9px; }
-  .dock-item svg { width: 19px; height: 19px; }
-  .dock-item.active { background: linear-gradient(135deg,var(--accent),var(--accent-2)); }
-  .dock-goo, .dock-shine { display: none; }
-  .dock-bottom { gap: 2px; }
   .arcade-layout { grid-template-columns: minmax(0,1fr) 130px; grid-template-rows: minmax(0,1fr); gap: 10px; padding: 10px; }
   .arcade-board-wrap { width: min(100%, calc(100cqh - 64px)); }
   .arcade-main { gap: 8px; min-height: 0; }

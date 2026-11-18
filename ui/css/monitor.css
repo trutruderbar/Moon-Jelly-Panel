@@ -69,6 +69,22 @@
 .sys-os { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
 .fans { display: flex; flex-wrap: wrap; gap: 6px; }
 
+@media (max-width: 1150px), (max-height: 680px) {
+  .mon-grid, .mon-grid.no-gpu {
+    grid-template-columns: repeat(auto-fit, minmax(min(320px,100%), 1fr)); grid-template-rows: none;
+    grid-template-areas: none; grid-auto-rows: max-content; align-content: start; overflow: auto;
+    overscroll-behavior: contain; scrollbar-width: thin; padding: 1px 3px 5px 1px;
+  }
+  .mon-grid > .mon-card { grid-area: auto !important; }
+  .mon-grid .mon-chart { flex: none; height: 52px; min-height: 0; }
+  .mon-grid .disk-list { flex: 0 1 auto; max-height: 260px; }
+}
+@media (max-width: 390px) {
+  .mon-grid .ring-box { width: 78px; }
+  .mon-grid .mon-top { gap: 8px; }
+  .mon-grid .stats3 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
 /* apps */
 .apps-pane { display: flex; flex-direction: column; gap: 12px; }
 .apps-head { flex: none; }

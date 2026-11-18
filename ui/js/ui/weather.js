@@ -3,10 +3,10 @@ import { store } from '../core/store.js';
 import * as bridge from '../core/bridge.js';
 
 let weather = null;
-const subs = [];
+const subs = new Set();
 export const WMO = (c) => (c === 0 ? '☀️' : c <= 2 ? '⛅' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌧️' : c <= 86 ? '🌨️' : '⛈️');
 export const weatherNow = () => weather;
-export function onWeather(fn) { subs.push(fn); }
+export function onWeather(fn) { subs.add(fn); return () => subs.delete(fn); }
 export async function fetchWeather() {
   try {
     const cache = store.get('weather.cache');
