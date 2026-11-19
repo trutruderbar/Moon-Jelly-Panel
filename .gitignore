@@ -17,3 +17,6 @@ shots/
 
 # Personal extension settings supplied for local import only.
 /ambient-light-for-youtube-settings.json
+
+# ---- 使用者自己的寫作專案（有獨立 .git）----
+BA/
