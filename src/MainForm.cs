@@ -301,7 +301,7 @@ namespace JellyPanel
 
         async Task InitWebView()
         {
-            PruneWebViewCache();
+            PruneWebViewCache(Path.Combine(Log.DataDir, "WebView2", "EBWebView", "Default"));
             var udf = Path.Combine(Log.DataDir, "WebView2");
             // A small disk cache keeps Chromium from reading and writing hundreds of MB on every start.
             var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0 --disk-cache-size=52428800");
@@ -511,16 +511,13 @@ namespace JellyPanel
         }
 
         /// <summary>
-        /// The embedded browser's cache folders regenerate on their own, but they only ever grow, and a
-        /// big folder means a lot of disk reading and writing on every start. While the browser is not
-        /// running yet (single instance, before the environment is created) delete them once they have
-        /// grown far past the 50 MB cap the browser was given.
+        /// Reclaim oversized regenerable caches before creating WebView2. Site databases,
+        /// service workers and offline storage belong to the sites and the user.
         /// </summary>
-        static void PruneWebViewCache()
+        internal static void PruneWebViewCache(string profile)
         {
             try
             {
-                var profile = Path.Combine(Log.DataDir, "WebView2", "EBWebView", "Default");
                 if (!Directory.Exists(profile)) return;
                 string[] regenerable = { "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "Shared Dictionary" };
                 long total = 0;
@@ -539,21 +536,6 @@ namespace JellyPanel
                     try { foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) File.Delete(f); }
                     catch { } // single locked files are fine to leave behind
                     try { Directory.Delete(dir, true); } catch { }
-                }
-
-                // 網頁 App 的 Service Worker / IndexedDB 也會一直長大（Google/YouTube 用得很兇）：
-                // 各自超過門檻就清掉，代價只是下次開那個網頁要重新註冊（幾秒）。
-                long sw = DirSize(Path.Combine(profile, "Service Worker"));
-                if (sw > 120L * 1024 * 1024)
-                {
-                    Log.Info("pruning service worker storage: " + (sw / 1024 / 1024) + " MB");
-                    try { Directory.Delete(Path.Combine(profile, "Service Worker"), true); } catch { }
-                }
-                long idb = DirSize(Path.Combine(profile, "IndexedDB"));
-                if (idb > 80L * 1024 * 1024)
-                {
-                    Log.Info("pruning indexeddb: " + (idb / 1024 / 1024) + " MB");
-                    try { Directory.Delete(Path.Combine(profile, "IndexedDB"), true); } catch { }
                 }
             }
             catch (Exception ex) { Log.Error("cache-prune", ex); }

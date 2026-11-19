@@ -187,6 +187,19 @@ test('all UI modules parse and their relative imports exist', () => {
   }
 });
 
+test('disk sorting uses attributed bytes and preserves zero, missing data and binary rate units', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(script('ui/js/core/util.js'), ctx);
+  vm.runInContext(script('ui/js/pages/monitor.apps.js'), ctx);
+  const format = vm.runInContext('fmtIoRate', ctx), total = vm.runInContext('diskTotal', ctx);
+  assert.equal(format(0), '0 B/s');
+  assert.equal(format(1048576), '1.0 MiB/s');
+  for (const missing of [null, undefined, NaN, -1]) assert.equal(format(missing), '—');
+  assert.equal(total({ diskRead: 30, diskWrite: 12, ioWrite: 8388608 }), 42);
+  assert.equal(total({ diskRead: 0, diskWrite: 0, ioRead: 8388608 }), 0);
+  for (const legacy of [{ disk: 8388608 }, { diskRead: 0, diskWrite: null }]) assert.equal(total(legacy), -1);
+});
+
 test('FPS shows only live PresentMon data and always keeps monitor Hz separate', () => {
   const ctx = vm.createContext({});
   vm.runInContext(script('ui/js/ui/fps.js'), ctx);

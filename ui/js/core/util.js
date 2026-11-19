@@ -78,6 +78,12 @@ export function fmtRateParts(n) {
   const [v, u] = fmtBytesParts(n);
   return [v, u + '/s'];
 }
+/** Storage counters are bytes/s. Preserve the difference between a missing sample and zero. */
+export function fmtIoRate(n) {
+  if (!Number.isFinite(n) || n < 0) return '—';
+  const [value, unit] = fmtBytesParts(n);
+  return value + ' ' + (unit === 'B' ? unit : unit[0] + 'iB') + '/s';
+}
 export function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) sec = 0;
   sec = Math.floor(sec);

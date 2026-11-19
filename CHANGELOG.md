@@ -1,5 +1,13 @@
 # Jelly Panel changes
 
+## 1.8.1.0 — 2026-11-19
+
+- The Apps view now reports Windows-attributed disk reads and writes separately for an app and its recognized helpers. Its disk sort uses their sum. Details also expose the broader process I/O rates, which include pipes and devices. A new process, a reset counter or an unavailable source displays a dash until a comparable sample arrives.
+- Read the disk counters from the existing x64 process snapshot when the Apps view requests an update. Use a monotonic sampling interval. The Overview labels per-device throughput as system-wide, clears disconnected devices and shows missing rates explicitly. Volume capacity and label queries run every 30 seconds or when the disk instance list changes.
+- Preserve IndexedDB, service-worker registrations and offline site storage during startup cache housekeeping. Only the existing list of regenerable caches is eligible for automatic pruning.
+
+The measurement report includes the pipe/file controls, a short browser workload and the limits of per-process attribution. [I/O verification](reports/io-2026-11-19.md)
+
 ## 1.8.0.0 — 2026-11-18
 
 - Start hardware and process graphs at the first measured sample. Keep real zero values, draw isolated readings as points and leave gaps when an interval or a sensor reading is missing. Sorting the process table preserves its observations.

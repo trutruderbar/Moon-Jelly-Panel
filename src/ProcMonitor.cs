@@ -105,20 +105,23 @@ namespace JellyPanel
     /// <summary>Per-app resource usage, grouped the way Task Manager's "Apps" section does it.</summary>
     sealed class ProcMonitor
     {
-        struct PInfo
+        internal struct PInfo
         {
             public int Pid, Parent, Threads, Handles;
-            public long Create, Cpu, PrivateWs, Io;
+            public long Create, Cpu, PrivateWs;
+            public TransferBytes? Io, Disk;
             public string Image;
         }
 
-        sealed class AppWin { public IntPtr Hwnd; public string Title; }
+        sealed class AppWin { public IntPtr Hwnd; public string Title; public int WindowPid; }
 
         readonly object gate = new object();
         Dictionary<int, PInfo> latest = new Dictionary<int, PInfo>();
-        DateTime latestAt;
+        long latestAt;
         Dictionary<int, PInfo> prevCollect;
-        DateTime prevCollectAt;
+        long prevCollectAt;
+        bool prevDiskAvailable;
+        static readonly bool hasDiskLayout = IntPtr.Size == 8 && Environment.OSVersion.Version >= new Version(10, 0, 16299);
         readonly Dictionary<string, CounterSample> prevGpu = new Dictionary<string, CounterSample>();
         IntPtr buf = IntPtr.Zero;
         int bufLen;
@@ -127,7 +130,7 @@ namespace JellyPanel
             "msedgewebview2.exe", "steamwebhelper.exe", "cefsharp.browsersubprocess.exe", "crashpad_handler.exe"
         };
 
-        Dictionary<int, PInfo> Snapshot()
+        internal Dictionary<int, PInfo> Snapshot(bool includeTransfers)
         {
             if (buf == IntPtr.Zero) { bufLen = 2 * 1024 * 1024; buf = Marshal.AllocHGlobal(bufLen); }
             int ret, status;
@@ -138,13 +141,13 @@ namespace JellyPanel
                 buf = Marshal.AllocHGlobal(bufLen);
             }
             var d = new Dictionary<int, PInfo>();
-            if (status != 0) return d;
-            long off = 0;
-            long b = buf.ToInt64();
-            while (true)
+            if (status != 0 || ret > bufLen) return d;
+            for (int off = 0; ret - off >= 0x100; )
             {
-                var p = new IntPtr(b + off);
+                var p = IntPtr.Add(buf, off);
                 int next = Marshal.ReadInt32(p, 0x00);
+                int length = next == 0 ? ret - off : next;
+                if (length < 0x100 || length > ret - off) break;
                 var pi = new PInfo();
                 pi.Threads = Marshal.ReadInt32(p, 0x04);
                 pi.PrivateWs = Marshal.ReadInt64(p, 0x08);
@@ -152,11 +155,17 @@ namespace JellyPanel
                 pi.Cpu = Marshal.ReadInt64(p, 0x28) + Marshal.ReadInt64(p, 0x30);
                 int nameLen = Marshal.ReadInt16(p, 0x38) & 0xFFFF;
                 var namePtr = Marshal.ReadIntPtr(p, 0x40);
-                pi.Image = (namePtr != IntPtr.Zero && nameLen > 0) ? Marshal.PtrToStringUni(namePtr, nameLen / 2) : "";
+                long nameOffset = namePtr.ToInt64() - p.ToInt64();
+                pi.Image = nameLen > 0 && nameOffset >= 0 && nameOffset <= length - nameLen
+                    ? Marshal.PtrToStringUni(namePtr, nameLen / 2) : "";
                 pi.Pid = (int)Marshal.ReadIntPtr(p, 0x50).ToInt64();
                 pi.Parent = (int)Marshal.ReadIntPtr(p, 0x58).ToInt64();
                 pi.Handles = Marshal.ReadInt32(p, 0x60);
-                pi.Io = Marshal.ReadInt64(p, 0xE8) + Marshal.ReadInt64(p, 0xF0);
+                if (includeTransfers)
+                {
+                    pi.Io = new TransferBytes(Marshal.ReadInt64(p, 0xE8), Marshal.ReadInt64(p, 0xF0));
+                    if (hasDiskLayout) pi.Disk = TransferBytes.FromDiskExtension(p, length, pi.Threads, namePtr);
+                }
                 d[pi.Pid] = pi;
                 if (next == 0) break;
                 off += next;
@@ -165,10 +174,10 @@ namespace JellyPanel
         }
 
         /// <summary>Takes a fresh snapshot; returns {processes, threads, handles}.</summary>
-        public int[] Counts()
+        public int[] Counts(bool includeTransfers)
         {
-            var s = Snapshot();
-            lock (gate) { latest = s; latestAt = DateTime.UtcNow; }
+            var s = Snapshot(includeTransfers);
+            lock (gate) { latest = s; latestAt = Stopwatch.GetTimestamp(); }
             int procs = 0, threads = 0, handles = 0;
             foreach (var p in s.Values)
             {
@@ -215,7 +224,6 @@ namespace JellyPanel
         Dictionary<int, AppWin> TopLevelApps(Dictionary<int, PInfo> snap)
         {
             var apps = new Dictionary<int, AppWin>();
-            var self = Native.GetCurrentProcessId();
             Native.EnumWindows((h, l) =>
             {
                 if (!Native.IsWindowVisible(h)) return true;
@@ -247,7 +255,16 @@ namespace JellyPanel
                 }
                 var sb = new StringBuilder(len + 1);
                 Native.GetWindowText(h, sb, sb.Capacity);
-                if (!apps.ContainsKey(pid)) apps[pid] = new AppWin { Hwnd = h, Title = sb.ToString() };
+                // A helper with a window (e.g. a browser pop-up) still belongs to its app.
+                // Normalize before reserving roots, so its I/O is counted once with its siblings.
+                PInfo owner;
+                int root = pid;
+                while (snap.TryGetValue(root, out pi) && helpers.Contains(pi.Image) &&
+                    snap.TryGetValue(pi.Parent, out owner) && owner.Pid > 0 && owner.Pid != root && owner.Create <= pi.Create)
+                    root = owner.Pid;
+                AppWin existing;
+                if (!apps.TryGetValue(root, out existing) || (pid == root && existing.WindowPid != root))
+                    apps[root] = new AppWin { Hwnd = h, Title = sb.ToString(), WindowPid = pid };
                 return true;
             }, IntPtr.Zero);
             return apps;
@@ -255,9 +272,9 @@ namespace JellyPanel
 
         public List<object> Collect(int logical)
         {
-            Dictionary<int, PInfo> snap; DateTime at;
+            Dictionary<int, PInfo> snap; long at;
             lock (gate) { snap = latest; at = latestAt; }
-            if (snap.Count == 0) { Counts(); lock (gate) { snap = latest; at = latestAt; } }
+            if (snap.Count == 0) { Counts(true); lock (gate) { snap = latest; at = latestAt; } }
             var gpu = GpuByPid();
             var apps = TopLevelApps(snap);
 
@@ -272,20 +289,18 @@ namespace JellyPanel
                 l.Add(p.Pid);
             }
 
-            double secs = prevCollect == null ? 0 : Math.Max(0.3, (at - prevCollectAt).TotalSeconds);
+            double secs = (at - prevCollectAt) / (double)Stopwatch.Frequency;
+            bool comparable = prevCollect != null && secs > 0;
+            bool recent = comparable && secs <= 10;
+            int panelPid = Native.GetCurrentProcessId();
+            // Some Windows configurations return an unpopulated extension for every process.
+            bool diskAvailable = snap.Values.Any(p => p.Disk.HasValue && (p.Disk.Value.Read > 0 || p.Disk.Value.Write > 0));
             var claimed = new HashSet<int>(apps.Keys);
             var list = new List<object>();
             foreach (var kv in apps)
             {
                 PInfo root;
                 if (!snap.TryGetValue(kv.Key, out root)) continue;
-                // A window owned by a helper (e.g. steamwebhelper) belongs to the app that launched it.
-                PInfo up;
-                while (helpers.Contains(root.Image) && snap.TryGetValue(root.Parent, out up) && up.Create <= root.Create && up.Pid != 0)
-                    root = up;
-                if (root.Pid != kv.Key && apps.ContainsKey(root.Pid)) continue;
-                if (root.Pid != kv.Key) claimed.Remove(kv.Key);
-                claimed.Add(root.Pid);
                 var members = new List<int> { root.Pid };
                 if (!string.Equals(root.Image, "explorer.exe", StringComparison.OrdinalIgnoreCase))
                 {
@@ -299,41 +314,52 @@ namespace JellyPanel
                         {
                             if (claimed.Contains(c)) continue;
                             var img = snap[c].Image;
-                            if (string.Equals(img, root.Image, StringComparison.OrdinalIgnoreCase) || helpers.Contains(img))
+                            if (string.Equals(img, root.Image, StringComparison.OrdinalIgnoreCase) || helpers.Contains(img) ||
+                                (root.Pid == panelPid && string.Equals(img, "PresentMon.exe", StringComparison.OrdinalIgnoreCase)))
                             {
                                 claimed.Add(c); members.Add(c); stack.Push(c);
                             }
                         }
                     }
                 }
-                double cpu = 0, io = 0, g = 0;
+                double cpu = 0, g = 0;
+                TransferBytes? diskBytes = recent && diskAvailable && prevDiskAvailable ? new TransferBytes() : (TransferBytes?)null;
+                TransferBytes? ioBytes = recent ? new TransferBytes() : (TransferBytes?)null;
                 long mem = 0;
                 foreach (var m in members)
                 {
                     var p = snap[m];
                     mem += p.PrivateWs;
                     PInfo old;
-                    if (secs > 0 && prevCollect.TryGetValue(m, out old) && old.Create == p.Create)
+                    if (comparable && prevCollect.TryGetValue(m, out old) && old.Create == p.Create)
                     {
                         cpu += (p.Cpu - old.Cpu) / (secs * 1e7 * logical) * 100.0;
-                        io += (p.Io - old.Io) / secs;
+                        diskBytes += TransferBytes.Delta(p.Disk, old.Disk);
+                        ioBytes += TransferBytes.Delta(p.Io, old.Io);
                     }
+                    else { diskBytes = null; ioBytes = null; }
                     double gv;
                     if (gpu.TryGetValue(m, out gv)) g += gv;
                 }
                 var path = ProcInfo.PathOf(root.Pid);
                 var title = kv.Value.Title;
                 string name = ProcInfo.Describe(path, root.Pid);
+                double? diskRead = diskBytes.HasValue ? (double?)Math.Round(diskBytes.Value.Read / secs) : null;
+                double? diskWrite = diskBytes.HasValue ? (double?)Math.Round(diskBytes.Value.Write / secs) : null;
                 list.Add(new Dictionary<string, object>
                 {
                     { "pid", root.Pid }, { "name", name }, { "title", title }, { "path", path }, { "image", root.Image },
                     { "cpu", Json.R(Math.Max(0, Math.Min(100, cpu)), 1) }, { "mem", mem },
-                    { "disk", Json.R(Math.Max(0, io), 0) }, { "gpu", Json.R(Math.Min(100, g), 1) },
+                    { "disk", diskRead + diskWrite }, { "diskRead", diskRead }, { "diskWrite", diskWrite },
+                    { "ioRead", ioBytes.HasValue ? (double?)Math.Round(ioBytes.Value.Read / secs) : null },
+                    { "ioWrite", ioBytes.HasValue ? (double?)Math.Round(ioBytes.Value.Write / secs) : null },
+                    { "gpu", Json.R(Math.Min(100, g), 1) },
                     { "count", members.Count }, { "hwnd", kv.Value.Hwnd.ToInt64() }
                 });
             }
             prevCollect = snap;
             prevCollectAt = at;
+            prevDiskAvailable = diskAvailable;
             return list;
         }
 

@@ -1,5 +1,5 @@
 // 監控頁「程式」分頁：行程列表、詳細資料、按欄位排序（從 monitor.js 拆出）。
-import { h, fmtBytes, fmtRateParts, clamp } from '../core/util.js';
+import { h, fmtBytes, fmtIoRate, clamp } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live, recordSample } from '../core/live.js';
 import { store } from '../core/store.js';
@@ -19,15 +19,21 @@ const SORTS = [
   { value: 'cpu', label: 'CPU' },
   { value: 'mem', label: '記憶體' },
   { value: 'gpu', label: 'GPU' },
-  { value: 'disk', label: '讀寫' },
+  { value: 'disk', label: '磁碟讀寫' },
 ];
+
+function diskTotal(p) {
+  return Number.isFinite(p.diskRead) && p.diskRead >= 0 && Number.isFinite(p.diskWrite) && p.diskWrite >= 0
+    ? p.diskRead + p.diskWrite : -1;
+}
 
 export function appsPane() {
   const list = h('div.app-list.scroll-y');
   const count = h('span.sub');
   const usageLine = h('div.usage-line', h('span', { html: icon('timer') }), h('span.usage-txt', ''));
   const sort = segmented({ options: SORTS, value: store.get('procs.sort'), small: true, onChange: (v) => { store.set('procs.sort', v); render(last, true); } });
-  const header = h('div.app-row.app-header', h('span'), h('span', '程式'), ...SORTS.map((s) => h('span', { dataset: { k: s.value } }, s.label)));
+  const header = h('div.app-row.app-header', h('span'), h('span', '程式'), ...SORTS.map((s) => h('span',
+    { dataset: { k: s.value }, title: s.value === 'disk' ? '依磁碟讀取與寫入的合計排序' : s.label }, s.label)));
   for (const sp of header.querySelectorAll('[data-k]')) sp.addEventListener('click', () => { sort.setValue(sp.dataset.k); store.set('procs.sort', sp.dataset.k); render(last, true); });
   const el = h('div.apps-pane', usageLine, h('div.row.apps-head', h('span', { html: icon('sort') }), sort, h('span.sp'), count), header, list);
   const rows = new Map();
@@ -52,7 +58,9 @@ export function appsPane() {
     if (r) return r;
     const img = h('img.app-ic', { src: p.path ? `https://img.jellypanel/icon?s=64&p=${encodeURIComponent(p.path)}` : '', onerror: (e) => { e.target.style.visibility = 'hidden'; } });
     const metric = (k) => h('div.app-m', { dataset: { k } }, h('b.num'), h('div.app-mbar', h('i')));
-    r = h('button.app-row', img, h('div.app-name', h('b.ellipsis'), h('span.sub.ellipsis')), metric('cpu'), metric('mem'), metric('gpu'), metric('disk'));
+    const disk = h('div.app-m.app-disk', { dataset: { k: 'disk' } },
+      h('span.num.disk-read'), h('span.num.disk-write'), h('div.app-mbar', h('i')));
+    r = h('button.app-row', img, h('div.app-name', h('b.ellipsis'), h('span.sub.ellipsis')), metric('cpu'), metric('mem'), metric('gpu'), disk);
     r.addEventListener('click', () => { sfx.tap(); openApp(r._p); });
     rows.set(p.pid, r);
     popIn(r);
@@ -62,7 +70,8 @@ export function appsPane() {
   const render = (procs, force) => {
     last = procs;
     const key = store.get('procs.sort');
-    const sorted = [...procs].sort((a, b) => (b[key] - a[key]) || a.name.localeCompare(b.name));
+    const sortValue = p => key === 'disk' ? diskTotal(p) : p[key];
+    const sorted = [...procs].sort((a, b) => sortValue(b) - sortValue(a) || a.name.localeCompare(b.name));
     count.textContent = `${procs.length} 個程式`;
     const first = new Map();
     for (const [pid, r] of rows) if (r.isConnected) first.set(pid, r.getBoundingClientRect().top);
@@ -70,7 +79,7 @@ export function appsPane() {
     for (const [pid, r] of rows) if (!keep.has(pid)) { r.remove(); rows.delete(pid); procHist.delete(pid); }
     const now = Date.now();
     const memMax = Math.max(...procs.map((p) => p.mem), 1);
-    const diskMax = Math.max(...procs.map((p) => p.disk), 1024 * 1024);
+    const diskMax = Math.max(...procs.map(diskTotal), 1024 * 1024);
     sorted.forEach((p) => {
       const r = rowFor(p);
       r._p = p;
@@ -80,7 +89,12 @@ export function appsPane() {
       set('cpu', p.cpu.toFixed(1) + '%', p.cpu / 100);
       set('mem', fmtBytes(p.mem), p.mem / memMax);
       set('gpu', p.gpu.toFixed(0) + '%', p.gpu / 100);
-      set('disk', p.disk > 0 ? fmtRateParts(p.disk).join(' ') : '0', p.disk / diskMax);
+      const disk = r.querySelector('.app-disk');
+      disk.querySelector('.disk-read').textContent = '讀 ' + fmtIoRate(p.diskRead);
+      disk.querySelector('.disk-write').textContent = '寫 ' + fmtIoRate(p.diskWrite);
+      const total = diskTotal(p);
+      disk.lastChild.hidden = total < 0;
+      disk.lastChild.firstChild.style.width = Math.max(0, total) / diskMax * 100 + '%';
       r.classList.toggle('sorted-' + key, true);
       list.appendChild(r);
       if (!force) {
@@ -105,10 +119,11 @@ export function appsPane() {
 function openApp(p) {
   const canvas = h('canvas.app-chart');
   const stats = h('div.app-stats');
+  const scope = h('p.sub.app-disk-source');
   const body = [
     h('div.row.app-hero', h('img.app-ic.lg', { src: p.path ? `https://img.jellypanel/icon?s=128&p=${encodeURIComponent(p.path)}` : '' }),
       h('div.grow', h('div.app-hero-t', p.name), h('div.sub.ellipsis', p.title), h('div.sub.ellipsis.mono', p.path || p.image))),
-    stats, canvas,
+    stats, scope, canvas,
     h('div.row.app-actions',
       h('button.gummy', { onclick: () => { bridge.call('procs.focus', { hwnd: p.hwnd }); s.close(); } }, h('span', { html: icon('switchTo') }), '切換過去'),
       h('button.gummy.ghost', { onclick: () => { bridge.call('procs.close', { hwnd: p.hwnd }); toast('已要求關閉 ' + p.name, 'close'); s.close(); } }, h('span', { html: icon('close') }), '關閉視窗'),
@@ -123,8 +138,13 @@ function openApp(p) {
       statLine('CPU', h('b.num', cur.cpu.toFixed(1) + '%')),
       statLine('記憶體', h('b.num', fmtBytes(cur.mem))),
       statLine('GPU', h('b.num', cur.gpu.toFixed(0) + '%')),
-      statLine('磁碟', h('b.num', fmtRateParts(cur.disk).join(' '))),
-      statLine('處理程序', h('b.num', String(cur.count))));
+      statLine('處理程序', h('b.num', String(cur.count))),
+      statLine('磁碟讀取', h('b.num', fmtIoRate(cur.diskRead))),
+      statLine('磁碟寫入', h('b.num', fmtIoRate(cur.diskWrite))),
+      statLine('程序總 I/O 讀取', h('b.num', fmtIoRate(cur.ioRead))),
+      statLine('程序總 I/O 寫入', h('b.num', fmtIoRate(cur.ioWrite))));
+    scope.textContent = (diskTotal(cur) < 0 ? '磁碟取樣尚未取得。' : '') +
+      '磁碟數值是 Windows 歸給這組程序的用量。程序總 I/O 也包含網路、管線與裝置傳輸。';
     const hist = procHist.get(p.pid);
     if (hist) ch.draw([hist.cpu, hist.gpu]);
   };

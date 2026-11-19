@@ -2,12 +2,39 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace JellyPanel
 {
     static partial class NativeTests
     {
+        static void DiskCounterChecks()
+        {
+            const int threads = 2, offset = 0x100 + threads * 0x50, size = offset + 72;
+            var p = Marshal.AllocHGlobal(size);
+            try
+            {
+                var name = IntPtr.Add(p, offset + 40);
+                Marshal.WriteInt64(p, 0xe8, 999999); Marshal.WriteInt64(p, 0xf0, 1234567);
+                Marshal.WriteInt64(p, offset, 42); Marshal.WriteInt64(p, offset + 8, 0);
+                var counters = TransferBytes.FromDiskExtension(p, size, threads, name);
+                Check(counters.HasValue && counters.Value.Read == 42 && counters.Value.Write == 0, "disk counters must exclude general transfers and preserve zero");
+                Check(!TransferBytes.FromDiskExtension(p, offset + 39, threads, IntPtr.Zero).HasValue, "truncated disk extension");
+                Check(!TransferBytes.FromDiskExtension(p, size, int.MaxValue, name).HasValue, "invalid thread count");
+                Check(!TransferBytes.FromDiskExtension(p, size, threads, IntPtr.Add(p, offset)).HasValue, "an image name is not counter data");
+                Marshal.WriteInt64(p, offset, -1);
+                Check(!TransferBytes.FromDiskExtension(p, size, threads, name).HasValue, "invalid cumulative disk reading");
+            }
+            finally { Marshal.FreeHGlobal(p); }
+            var before = new TransferBytes(400, 500);
+            var after = new TransferBytes(420, 500);
+            var delta = TransferBytes.Delta(after, before);
+            Check(delta.HasValue && delta.Value.Read == 20 && delta.Value.Write == 0, "separate read and write deltas");
+            Check(!TransferBytes.Delta(before, after).HasValue && !TransferBytes.Delta(after, null).HasValue, "reset and missing baseline must remain unavailable");
+            Check(!(delta + (TransferBytes?)null).HasValue, "a missing group member must not turn into a measured zero");
+        }
+
         static void StorageBufferChecks()
         {
             Check(BrowserStoragePolicy.OfflineWorker("https://www.youtube.com/sw.js?version=1") && BrowserStoragePolicy.OfflineWorker("https://youtube.com/sw.js"), "YouTube's offline worker must be recognized with query strings and its bare host");

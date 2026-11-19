@@ -1,4 +1,4 @@
-import { h, fmtBytes, fmtRateParts, fmtUptime, clamp, throttle } from '../core/util.js';
+import { h, fmtBytes, fmtRateParts, fmtIoRate, fmtUptime, clamp, throttle } from '../core/util.js';
 import { icon } from '../core/icons.js';
 import { live } from '../core/live.js';
 import { store } from '../core/store.js';
@@ -151,29 +151,35 @@ function memCard() {
 
 function diskCard() {
   const list = h('div.disk-list.scroll-y');
-  const el = h('div.card.mon-card', { style: { gridArea: 'disk' } }, h('div.card-title', h('span', { html: icon('disk') }), h('span', '磁碟')), list);
+  const unavailable = h('div.sub', { hidden: true }, '尚未取得磁碟資料');
+  const el = h('div.card.mon-card', { style: { gridArea: 'disk' } }, h('div.card-title', h('span', { html: icon('disk') }), h('span', '實體磁碟（全機）')), unavailable, list);
   const rows = new Map();
   let models = {};
   el.setStatic = (s) => { models = {}; for (const d of s.disks || []) models[d.index] = d; };
   el.update = (s) => {
-    if (!s.disks) return;
-    const disks = [...s.disks].sort((a, b) => {
+    const disks = [...(s.disks || [])].sort((a, b) => {
       const la = a.volumes[0] ? a.volumes[0].letter : 'Z~', lb = b.volumes[0] ? b.volumes[0].letter : 'Z~';
       return la.localeCompare(lb);
     });
+    const present = new Set(disks.map(d => d.index));
+    for (const [index, row] of rows) if (!present.has(index)) { row.remove(); rows.delete(index); }
+    unavailable.hidden = disks.length > 0;
     disks.forEach((d) => {
       let r = rows.get(d.index);
       const m = models[d.index] || {};
       if (!r) {
-        r = h('div.disk', h('div.disk-head', h('span.badge.disk-kind'), h('span.disk-model.ellipsis'), h('span.sp'), h('span.disk-rw.num')), h('div.disk-vols'), h('div.disk-act', h('i')));
+        r = h('div.disk', h('div.disk-head', h('span.badge.disk-kind'), h('span.disk-model.ellipsis'), h('span.sp'),
+          h('span.disk-rw.num', h('span.r'), h('span.w'))), h('div.disk-vols'), h('div.disk-act', h('i')));
         rows.set(d.index, r);
       }
       list.appendChild(r);
       r.querySelector('.disk-kind').textContent = m.kind || 'DISK';
       r.querySelector('.disk-model').textContent = m.model || ('Disk ' + d.index);
-      const [rv, ru] = fmtRateParts(d.read), [wv, wu] = fmtRateParts(d.write);
-      r.querySelector('.disk-rw').innerHTML = `<span class="r">↓ ${rv} ${ru}</span><span class="w">↑ ${wv} ${wu}</span>`;
-      r.querySelector('.disk-act i').style.width = d.active + '%';
+      r.querySelector('.disk-rw .r').textContent = '讀 ' + fmtIoRate(d.read);
+      r.querySelector('.disk-rw .w').textContent = '寫 ' + fmtIoRate(d.write);
+      const activity = r.querySelector('.disk-act');
+      activity.hidden = !Number.isFinite(d.active);
+      if (!activity.hidden) activity.firstChild.style.width = d.active + '%';
       const vols = r.querySelector('.disk-vols');
       vols.replaceChildren(...d.volumes.map((v) => {
         const pct = 1 - v.free / v.total;

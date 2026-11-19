@@ -28,6 +28,10 @@ namespace JellyPanel
         readonly ManualResetEvent staticReady = new ManualResetEvent(false);
 
         readonly Dictionary<string, CounterSample> prev = new Dictionary<string, CounterSample>();
+        InstanceDataCollectionCollection previousDisks;
+        Dictionary<char, Dictionary<string, object>> volumeCache;
+        string volumeInstances;
+        long volumeSampleAt;
         int logical;
         int[] effClass = new int[0];
         Nvml nvml;
@@ -379,6 +383,23 @@ namespace JellyPanel
             try { return CounterSample.Calculate(old, cur); } catch { return 0; }
         }
 
+        static double? DiskRate(InstanceData current, InstanceDataCollectionCollection previous, string counter)
+        {
+            if (current == null || previous == null) return null;
+            var old = Inst(previous[counter], current.InstanceName);
+            if (old == null) return null;
+            var a = old.Sample;
+            var b = current.Sample;
+            if (a.CounterType != b.CounterType || b.RawValue < a.RawValue || b.TimeStamp <= a.TimeStamp ||
+                b.SystemFrequency <= 0 || (b.TimeStamp - a.TimeStamp) / (double)b.SystemFrequency > 10) return null;
+            try
+            {
+                double rate = CounterSample.Calculate(a, b);
+                return double.IsNaN(rate) || double.IsInfinity(rate) || rate < 0 ? (double?)null : rate;
+            }
+            catch (InvalidOperationException) { return null; }
+        }
+
         Dictionary<string, object> Collect(int tick)
         {
             var d = new Dictionary<string, object>();
@@ -476,7 +497,8 @@ namespace JellyPanel
                 var data = new PerformanceCounterCategory("PhysicalDisk").ReadCategory();
                 var rd = data["Disk Read Bytes/sec"]; var wr = data["Disk Write Bytes/sec"]; var idle = data["% Idle Time"];
                 var list = new List<object>();
-                var drives = DriveMap();
+                var driveKey = string.Join("|", rd.Keys.Cast<string>().OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
+                var drives = VolumesFor(driveKey, Stopwatch.GetTimestamp());
                 foreach (InstanceData inst in rd.Values)
                 {
                     var name = inst.InstanceName;
@@ -484,10 +506,9 @@ namespace JellyPanel
                     int sp = name.IndexOf(' ');
                     int index;
                     if (!int.TryParse(sp > 0 ? name.Substring(0, sp) : name, out index)) continue;
-                    double r = Rate("dr|" + name, inst.Sample);
-                    var wi = Inst(wr, name); var ii = Inst(idle, name);
-                    double w = wi != null ? Rate("dw|" + name, wi.Sample) : 0;
-                    double act = ii != null ? 100 - Rate("di|" + name, ii.Sample) : 0;
+                    double? r = DiskRate(inst, previousDisks, "Disk Read Bytes/sec");
+                    double? w = DiskRate(Inst(wr, name), previousDisks, "Disk Write Bytes/sec");
+                    double? act = 100 - DiskRate(Inst(idle, name), previousDisks, "% Idle Time");
                     var vols = new List<object>();
                     foreach (var part in (sp > 0 ? name.Substring(sp + 1) : "").Split(' '))
                     {
@@ -496,18 +517,20 @@ namespace JellyPanel
                         if (drives.TryGetValue(char.ToUpperInvariant(part[0]), out dv)) vols.Add(dv);
                     }
                     list.Add(new Dictionary<string, object> {
-                        { "index", index }, { "read", Json.R(r, 0) }, { "write", Json.R(w, 0) },
-                        { "active", Json.R(Math.Max(0, Math.Min(100, act)), 1) }, { "volumes", vols } });
+                        { "index", index }, { "read", r.HasValue ? (double?)Math.Round(r.Value) : null },
+                        { "write", w.HasValue ? (double?)Math.Round(w.Value) : null },
+                        { "active", act.HasValue ? (double?)Math.Round(Math.Max(0, Math.Min(100, act.Value)), 1) : null }, { "volumes", vols } });
                 }
                 d["disks"] = list;
+                previousDisks = data;
             }
-            catch (Exception ex) { if (tick < 3) Log.Error("disk", ex); }
+            catch (Exception ex) { previousDisks = null; if (tick < 3) Log.Error("disk", ex); }
 
             // network
             try { d["net"] = Network(); } catch (Exception ex) { if (tick < 3) Log.Error("net", ex); }
 
             // system
-            var snap = procs.Counts();
+            var snap = procs.Counts(WantProcs && tick % 2 == 0);
             d["sys"] = new Dictionary<string, object> {
                 { "uptime", (long)(Native.GetTickCount64() / 1000) },
                 { "procs", snap[0] }, { "threads", snap[1] }, { "handles", snap[2] } };
@@ -528,8 +551,11 @@ namespace JellyPanel
             return first || busy <= 0 ? 0 : Math.Max(0, Math.Min(100, (busy - idle) / busy * 100));
         }
 
-        Dictionary<char, Dictionary<string, object>> DriveMap()
+        // Volume labels and free space do not need disk-speed sampling frequency.
+        internal Dictionary<char, Dictionary<string, object>> VolumesFor(string instances, long now)
         {
+            if (volumeCache != null && instances == volumeInstances && now >= volumeSampleAt &&
+                (now - volumeSampleAt) / (double)Stopwatch.Frequency < 30) return volumeCache;
             var m = new Dictionary<char, Dictionary<string, object>>();
             foreach (var di in DriveInfo.GetDrives())
             {
@@ -541,6 +567,9 @@ namespace JellyPanel
                 }
                 catch { }
             }
+            volumeCache = m;
+            volumeInstances = instances;
+            volumeSampleAt = now;
             return m;
         }
 

@@ -261,6 +261,7 @@ namespace JellyPanel
             Log.Root = args[0];
             bool restoring = args.Length > 1 && args[1] == "restore";
             bool arcadeOnly = args.Length > 1 && args[1] == "arcade";
+            bool diskAudit = args.Length > 1 && args[1] == "disk-audit";
             var config = Path.Combine(Log.Root, "config");
             Directory.CreateDirectory(config);
             typeof(DataFiles).GetField("configDir", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, config);
@@ -293,6 +294,7 @@ namespace JellyPanel
                         await Task.Delay(100);
                     }
                     if (!ready) throw new Exception("UI did not boot");
+                    if (diskAudit) { await DiskAudit(form, web); form.Close(); return; }
                     if (arcadeOnly) { await ArcadeUiChecks(web); form.Close(); return; }
                     await web.CoreWebView2.ExecuteScriptAsync(Exercise);
                     string status = "";
@@ -306,7 +308,7 @@ namespace JellyPanel
                     await BrowserChecks(form);
                     await DockChecks(web);
                     await FpsChecks(form, web);
-                    if (!restoring) { await HomeChecks(form, web); await RemoteUiChecks(form); await MusicUiChecks(form); await ArcadeUiChecks(web); }
+                    if (!restoring) { await HomeChecks(form, web); await DiskUiChecks(form, web); await RemoteUiChecks(form); await MusicUiChecks(form); await ArcadeUiChecks(web); }
                     await MaintenanceChecks(form, web, restoring);
                     if (!restoring) form.Close(); // The restore branch closes itself without flushing stale buffers.
                 }
@@ -315,6 +317,7 @@ namespace JellyPanel
             Application.Run(form);
             watchdog.Dispose();
             if (failure != null) { Console.Error.WriteLine(failure); return 1; }
+            if (diskAudit) return 0;
             if (arcadeOnly) { Console.WriteLine("Visual checks: " + Log.Root); return 0; }
             try
             {
