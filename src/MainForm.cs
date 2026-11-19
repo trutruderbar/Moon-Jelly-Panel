@@ -540,6 +540,21 @@ namespace JellyPanel
                     catch { } // single locked files are fine to leave behind
                     try { Directory.Delete(dir, true); } catch { }
                 }
+
+                // 網頁 App 的 Service Worker / IndexedDB 也會一直長大（Google/YouTube 用得很兇）：
+                // 各自超過門檻就清掉，代價只是下次開那個網頁要重新註冊（幾秒）。
+                long sw = DirSize(Path.Combine(profile, "Service Worker"));
+                if (sw > 120L * 1024 * 1024)
+                {
+                    Log.Info("pruning service worker storage: " + (sw / 1024 / 1024) + " MB");
+                    try { Directory.Delete(Path.Combine(profile, "Service Worker"), true); } catch { }
+                }
+                long idb = DirSize(Path.Combine(profile, "IndexedDB"));
+                if (idb > 80L * 1024 * 1024)
+                {
+                    Log.Info("pruning indexeddb: " + (idb / 1024 / 1024) + " MB");
+                    try { Directory.Delete(Path.Combine(profile, "IndexedDB"), true); } catch { }
+                }
             }
             catch (Exception ex) { Log.Error("cache-prune", ex); }
         }
