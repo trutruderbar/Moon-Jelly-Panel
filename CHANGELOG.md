@@ -1,5 +1,11 @@
 # Jelly Panel changes
 
+## 1.8.2.0 — 2026-11-22
+
+- Focus the dock with Ctrl+Alt+J. Use the arrow keys and Enter to open pages, Tab to move between controls, and Escape to dismiss sheets or return to the dock.
+- Give the visible website keyboard focus when opening the browser or selecting a tab. Ctrl+L edits the address and F6 moves between the address bar and the website. Delayed background tabs and layout updates leave focus alone.
+- Reorder tabs by dragging with the mouse or using the touch grip, or press Ctrl+Shift+Left/Right on a focused tab. Save website tab order while keeping the selected tab and its loaded page.
+
 ## 1.8.1.0 — 2026-11-19
 
 - The Apps view now reports Windows-attributed disk reads and writes separately for an app and its recognized helpers. Its disk sort uses their sum. Details also expose the broader process I/O rates, which include pipes and devices. A new process, a reset counter or an unavailable source displays a dash until a comparable sample arrives.

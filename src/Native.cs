@@ -22,6 +22,7 @@ namespace JellyPanel
         public const int WM_CLIPBOARDUPDATE = 0x031D;
         public const int WM_HOTKEY = 0x0312;
         public const int MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008;
+        public const int MOD_NOREPEAT = 0x4000;
         public const int SC_MONITORPOWER = 0xF170;
         public const int SW_RESTORE = 9;
         public const int SW_SHOW = 5;

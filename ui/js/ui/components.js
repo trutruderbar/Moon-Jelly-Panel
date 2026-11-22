@@ -12,12 +12,17 @@ export function slider({ value = 0.5, min = 0, max = 1, step = 0, vertical = fal
   const thumb = h('div.thumb');
   const tip = h('div.tip');
   const meter = h('div.meter');
-  const el = h('div.slider' + (vertical ? '.vertical' : ''), h('div.track', h('div.fill'), meter), thumb, tip);
+  const el = h('div.slider' + (vertical ? '.vertical' : ''), {
+    role: 'slider', tabindex: '0', 'aria-valuemin': min, 'aria-valuemax': max,
+    'aria-orientation': vertical ? 'vertical' : 'horizontal',
+  }, h('div.track', h('div.fill'), meter), thumb, tip);
   let v = value, dragging = false, last = 0, lastTick = null;
 
   const render = () => {
     el.style.setProperty('--v', clamp((v - min) / (max - min), 0, 1));
     tip.textContent = fmt(v);
+    el.setAttribute('aria-valuenow', v);
+    el.setAttribute('aria-valuetext', tip.textContent);
   };
   const fromEvent = (e) => {
     const r = el.getBoundingClientRect();
@@ -59,6 +64,22 @@ export function slider({ value = 0.5, min = 0, max = 1, step = 0, vertical = fal
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  el.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const increment = step || (max - min) / 50;
+    const old = v;
+    let next;
+    switch (e.key) {
+      case 'ArrowLeft': case 'ArrowDown': next = v - increment; break;
+      case 'ArrowRight': case 'ArrowUp': next = v + increment; break;
+      case 'Home': next = min; break;
+      case 'End': next = max; break;
+      default: return;
+    }
+    e.preventDefault();
+    userSet(clamp(next, min, max));
+    if (v !== old) onChange?.(v);
+  });
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
     const s = step || (max - min) / 50;
@@ -230,12 +251,15 @@ function overlayCount(d) {
 }
 
 export function sheet({ title = '', body, wide = false, onClose, head } = {}) {
+  const previousFocus = document.activeElement;
   const closeBtn = h('button.jbtn.sm', { html: icon('close'), title: '關閉' });
   const content = h('div.sheet-body');
   if (body) content.append(...[].concat(body).filter(node => node != null && node !== false));
-  const panel = h('div.sheet' + (wide ? '.wide' : ''), h('div.sheet-head', h('h2', title), head || null, closeBtn), content);
+  const panel = h('div.sheet' + (wide ? '.wide' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-label': title || '對話框' },
+    h('div.sheet-head', h('h2', title), head || null, closeBtn), content);
   const scrim = h('div.scrim', panel);
   document.getElementById('overlays').appendChild(scrim);
+  closeBtn.focus({ preventScroll: true });
   overlayCount(1);
   requestAnimationFrame(() => scrim.classList.add('on'));
   panel.animate([
@@ -249,12 +273,26 @@ export function sheet({ title = '', body, wide = false, onClose, head } = {}) {
   const close = () => {
     if (closed) return;
     closed = true;
+    if (scrim.contains(document.activeElement) && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    scrim.inert = true;
     scrim.classList.remove('on');
     const a = panel.animate([{ scale: '1', opacity: 1 }, { scale: '.9', opacity: 0 }], { duration: 170, easing: 'ease-in' });
     a.onfinish = () => { scrim.remove(); overlayCount(-1); };
     onClose && onClose();
   };
   closeBtn.addEventListener('click', close);
+  panel.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    const controls = [...panel.querySelectorAll('button, select, input, textarea, a[href], [tabindex]')]
+      .filter(control => control.tabIndex >= 0 && !control.disabled && control.getClientRects().length);
+    const boundary = e.shiftKey ? controls[0] : controls.at(-1);
+    if (e.target === boundary) {
+      e.preventDefault();
+      (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    }
+  });
   scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) close(); });
   return { el: panel, body: content, close };
 }

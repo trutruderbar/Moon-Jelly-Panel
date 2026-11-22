@@ -175,7 +175,7 @@ export async function openSettings() {
     row('window', '顯示方式', mode, 'F11 也可以切換'),
     (win.screens || []).length > 1 ? h('div.setting.col-setting', h('div.row', h('div.s-ic', { html: icon('display') }), h('div.s-t', '顯示在哪個螢幕')), screens) : null,
     row('pin', '永遠在最上層', top),
-    row('focus', '觸控時不搶走焦點', noact, '玩遊戲時點面板不會切出遊戲'),
+    row('focus', '觸控時不搶走焦點', noact, '選擇瀏覽器或按 Ctrl+Alt+J 時可切換到鍵盤操作'),
     row('rocket', '開機自動啟動', auto),
     row('desktop', '桌面捷徑', shortcut),
     h('div.section-title', '待機畫面'),

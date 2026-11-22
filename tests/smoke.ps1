@@ -1,4 +1,4 @@
-param([switch]$Ambient, [switch]$BundledAmbient, [switch]$ArcadeOnly, [switch]$DiskAudit)
+param([switch]$Ambient, [switch]$BundledAmbient, [switch]$ArcadeOnly, [switch]$DiskAudit, [switch]$KeyboardFocus)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 & (Join-Path $root 'fetch-presentmon.ps1')
@@ -26,7 +26,7 @@ Copy-Item (Join-Path $root 'ui') (Join-Path $testOut 'ui') -Recurse
 if ($BundledAmbient) {
     & (Join-Path $root 'install-ambient.ps1') -SettingsFile (Join-Path $root 'ambient-light-for-youtube-settings.json') -DestinationRoot (Join-Path $testOut 'extensions\paponcgjfojgemddooebbgniglhkajkj')
 }
-foreach ($mode in $(if ($DiskAudit) { @('disk-audit') } elseif ($ArcadeOnly) { @('arcade') } else { @('normal', 'restore') })) {
+foreach ($mode in $(if ($DiskAudit) { @('disk-audit') } elseif ($ArcadeOnly) { @('arcade') } elseif ($KeyboardFocus) { @('keyboard-focus') } else { @('normal', 'restore') })) {
 $dataRoot = Join-Path $testOut $mode
 New-Item -ItemType Directory -Path $dataRoot | Out-Null
 if ($Ambient) {

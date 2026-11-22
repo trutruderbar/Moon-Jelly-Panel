@@ -134,12 +134,13 @@ namespace JellyPanel
                 case "win.noactivate":
                     noActivate = Json.Bool(a, "on");
                     store.Set("win.noactivate", noActivate);
-                    SetExStyle(noActivate);
+                    SetExStyle(noActivate && !inputMode);
                     return Task.FromResult<object>(WinState());
                 case "win.autostart":
                     SystemControl.SetAutostart(Json.Bool(a, "on"));
                     return Task.FromResult<object>(WinState());
                 case "win.input": SetInputMode(Json.Bool(a, "on")); return Done;
+                case "win.keyboardRelease": ReleasePanelKeyboard(); return Done;
                 case "win.resize":
                     {
                         int ht;
@@ -176,6 +177,7 @@ namespace JellyPanel
                 case "yt.nav":
                 case "yt.tabNew":
                 case "yt.tabSelect":
+                case "yt.tabMove":
                 case "yt.tabClose":
                 case "yt.tabMute":
                 case "yt.tabDuplicate":
@@ -475,6 +477,7 @@ namespace JellyPanel
                 (int)Math.Round(Json.Num(a, "x") * dpr), (int)Math.Round(Json.Num(a, "y") * dpr),
                 (int)Math.Round(Json.Num(a, "w") * dpr), (int)Math.Round(Json.Num(a, "h") * dpr));
             ytWanted = true;
+            if (Json.Bool(a, "focus")) browserFocusOrigin = Native.GetForegroundWindow();
             await EnsureYt();
             LayoutYt();
             PostYtState();

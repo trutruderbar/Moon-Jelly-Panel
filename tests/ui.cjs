@@ -294,12 +294,13 @@ function videoKeys(hostname = 'example.com') {
     videos.push(v); return v;
   }
   function key(key, props = {}) {
-    const e = { key, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
+    const e = { key, isTrusted: true, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
     for (const fn of windowEvents) fn(e);
     return e;
   }
-  const pointer = (type, v) => documentEvents.pointerdown({ pointerType: type, button: 0, target: v, composedPath: () => [v] });
-  return { messages, doc, video, key, pointer, click: type => documentEvents.click({ pointerType: type, button: 0 }), finishClick: () => timers.splice(0).forEach(fn => fn()) };
+  const pointer = (type, v) => documentEvents.pointerdown({ isTrusted: true, pointerType: type, button: 0, target: v, composedPath: () => [v] });
+  const click = (type, props) => documentEvents.click({ isTrusted: true, detail: 1, pointerType: type, button: 0, ...props });
+  return { messages, doc, video, key, pointer, click, finishClick: () => timers.splice(0).forEach(fn => fn()) };
 }
 
 test('a mouse click completes before native activation while touch preserves game focus', () => {
@@ -313,6 +314,21 @@ test('a mouse click completes before native activation while touch preserves gam
   assert.deepEqual(t.messages, [], 'a link default action must finish before changing native focus');
   t.finishClick();
   assert.deepEqual(t.messages, ['keyboard-focus']);
+  t.click('mouse', { isTrusted: false });
+  t.finishClick();
+  assert.deepEqual(t.messages, ['keyboard-focus']);
+});
+
+test('trusted browser chrome shortcuts work in an editable page and preserve IME and fullscreen', () => {
+  const t = videoKeys();
+  const target = { closest: () => ({}) };
+  assert.equal(t.key('l', { ctrlKey: true, target }).defaultPrevented, true);
+  assert.equal(t.key('F6', { target }).defaultPrevented, true);
+  t.key('F6', { isTrusted: false });
+  t.key('F6', { isComposing: true });
+  t.doc.fullscreenElement = t.video();
+  t.key('F6');
+  assert.deepEqual(t.messages, ['keyboard-address', 'keyboard-address']);
 });
 
 test('general video shortcuts seek by the expected intervals and support percentage/home/end jumps', () => {

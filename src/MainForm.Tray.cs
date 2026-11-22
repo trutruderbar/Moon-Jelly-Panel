@@ -10,6 +10,8 @@ namespace JellyPanel
 {
     sealed partial class MainForm
     {
+        IntPtr? browserFocusOrigin;
+
         /// <summary>Track the panel's text fields independently from the embedded browser.</summary>
         void SetInputMode(bool on)
         {
@@ -19,6 +21,7 @@ namespace JellyPanel
 
         void SetBrowserInputMode(bool on, object owner = null)
         {
+            if (on && !IsOwnWindow(Native.GetForegroundWindow())) return;
             if (!on && owner != null && !ReferenceEquals(owner, browserTextOwner)) return;
             browserTextOwner = on ? owner : null;
             inputFocus.BrowserText = on;
@@ -27,17 +30,60 @@ namespace JellyPanel
 
         void SetBrowserKeyboardMode(bool on)
         {
-            if (on && (yt == null || !yt.Visible || !yt.Enabled)) return;
-            bool changed = inputFocus.BrowserKeyboard != on;
-            inputFocus.BrowserKeyboard = on;
+            if (!on) { FocusPanelKeyboard("browser"); return; }
+            if (closing || !ytWanted) return;
+            browserFocusOrigin = Native.GetForegroundWindow();
+            FocusBrowserWhenReady();
+        }
+
+        void FocusBrowserWhenReady()
+        {
+            if (!browserFocusOrigin.HasValue || yt == null || yt.IsDisposed || !yt.Visible || !yt.Enabled || yt.CoreWebView2 == null) return;
+            var foreground = Native.GetForegroundWindow();
+            var origin = browserFocusOrigin.Value;
+            browserFocusOrigin = null;
+            if (foreground != origin && !IsOwnWindow(foreground)) return;
+            inputFocus.BrowserKeyboard = true;
             ApplyInputMode(true);
-            if (on && yt != null && yt.Visible && yt.Enabled && !yt.ContainsFocus) yt.Focus();
-            if (changed) Log.Info("browser-keyboard: " + (on ? "on" : "off"));
+            if (IsOwnWindow(Native.GetForegroundWindow()))
+            {
+                if (!yt.ContainsFocus) yt.Focus();
+            }
+            else
+            {
+                inputFocus.BrowserKeyboard = false;
+                ApplyInputMode(false);
+            }
             PostYtState();
+        }
+
+        void FocusPanelKeyboard(string target)
+        {
+            if (closing || !panelReady) return;
+            browserFocusOrigin = null;
+            inputFocus.PanelKeyboard = true;
+            inputFocus.ClearBrowser();
+            browserTextOwner = null;
+            ApplyInputMode(true);
+            if (!IsOwnWindow(Native.GetForegroundWindow())) { ReleasePanelKeyboard(); return; }
+            if (!web.ContainsFocus) web.Focus();
+            PostEvent("win.keyboard", target);
+            PostYtState();
+        }
+
+        void ReleasePanelKeyboard()
+        {
+            bool browserWasActive = inputFocus.BrowserKeyboard;
+            inputFocus.Clear();
+            browserTextOwner = null;
+            browserFocusOrigin = null;
+            ApplyInputMode(true);
+            if (browserWasActive) PostYtState();
         }
 
         void ReleaseBrowserInput()
         {
+            browserFocusOrigin = null;
             bool keyboardChanged = inputFocus.BrowserKeyboard;
             inputFocus.ClearBrowser();
             browserTextOwner = null;
@@ -49,6 +95,7 @@ namespace JellyPanel
         {
             base.OnDeactivate(e);
             inputFocus.Clear();
+            browserFocusOrigin = null;
             browserTextOwner = null;
             ApplyInputMode(false); // The user selected another window; never pull focus away from it.
             PostYtState();

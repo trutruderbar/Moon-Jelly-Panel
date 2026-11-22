@@ -29,6 +29,11 @@ function compactPins() {
   return [...new Set([...valid, ...defaultPins])].slice(0, 3);
 }
 
+export function focusDock() {
+  const buttons = [...document.querySelectorAll('#dock button')].filter(button => button.offsetHeight);
+  (buttons.find(button => button.classList.contains('active')) || buttons[0])?.focus({ preventScroll: true });
+}
+
 function pagePicker(trigger, toggleWindow, onSettings) {
   const pages = h('div.dock-page-grid');
   const editor = h('div.dock-pin-editor', { hidden: true });
@@ -44,7 +49,7 @@ function pagePicker(trigger, toggleWindow, onSettings) {
       h('span', { html: icon(ic) }), h('span', label));
   }
   for (const [id, ic, label] of PAGES) {
-    const button = destination(ic, label, () => go(id));
+    const button = destination(ic, label, () => go(id, { focus: true }));
     button.dataset.destination = id;
     if (id === currentPage()) button.setAttribute('aria-current', 'page');
     pages.append(button);
@@ -73,16 +78,6 @@ function pagePicker(trigger, toggleWindow, onSettings) {
     pages.hidden = editing;
     edit.textContent = editing ? '完成' : '編輯常用';
     edit.setAttribute('aria-expanded', String(editing));
-  });
-  dialog.el.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dialog.close(); }
-    if (e.key !== 'Tab') return;
-    const controls = [...dialog.el.querySelectorAll('button,select')].filter(b => b.offsetHeight);
-    const end = e.shiftKey ? controls[0] : controls[controls.length - 1];
-    if (document.activeElement === end) {
-      e.preventDefault();
-      (e.shiftKey ? controls[controls.length - 1] : controls[0]).focus();
-    }
   });
   (pages.querySelector('[aria-current]') || edit).focus({ preventScroll: true });
 }
@@ -116,9 +111,21 @@ export function initDock({ onSettings }) {
   };
   onTap(modeBtn, toggleWindow);
   onTap(setBtn, () => { tapSfx(); onSettings(); });
+  modeBtn.addEventListener('click', e => { if (e.detail === 0) toggleWindow(); });
+  setBtn.addEventListener('click', e => { if (e.detail === 0) { tapSfx(); onSettings(); } });
   all.addEventListener('click', () => pagePicker(all, toggleWindow, onSettings));
   rail.append(h('div.dock-bottom', modeBtn, setBtn));
   dock.appendChild(rail);
+  rail.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const buttons = [...rail.querySelectorAll('button')].filter(button => button.offsetHeight);
+    const from = buttons.indexOf(e.target);
+    if (from < 0 || !['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (from + step + buttons.length) % buttons.length;
+    buttons[next].focus({ preventScroll: true });
+  });
 
   const syncMode = (w) => { modeBtn.innerHTML = icon(w && w.mode === 'window' ? 'expand' : 'shrink'); };
   syncMode(live.win);
@@ -169,7 +176,7 @@ export function initDock({ onSettings }) {
     select(id) {
       tapSfx();
       try { bridge.send('app.log', { msg: 'dock-go ' + id }); } catch { }
-      go(id);
+      go(id, { focus: true });
     },
   });
   new ResizeObserver(() => moveTo(currentPage())).observe(rail);

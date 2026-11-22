@@ -342,7 +342,11 @@ namespace JellyPanel
             if (message == "focus") SetBrowserInputMode(true, sender);
             else if (message == "blur") SetBrowserInputMode(false, sender);
             else if (message == "keyboard-focus") SetBrowserKeyboardMode(true);
-            else if (message == "keyboard-release") SetBrowserKeyboardMode(false);
+            else if (yt.ContainsFocus && IsOwnWindow(Native.GetForegroundWindow()))
+            {
+                if (message == "keyboard-address" && !ytFull) FocusPanelKeyboard("address");
+                else if (message == "keyboard-release" && !ytFull) FocusPanelKeyboard("browser");
+            }
         }
 
         void BindBrowserFrame(BrowserTab tab, CoreWebView2Frame frame)
@@ -464,6 +468,7 @@ namespace JellyPanel
             }
             yt.Visible = true;
             yt.BringToFront();
+            FocusBrowserWhenReady();
         }
 
         /// <summary>
@@ -579,7 +584,10 @@ namespace JellyPanel
             EnsureTabs();
             switch (cmd)
             {
-                case "yt.nav": BrowserNavigate(Json.Str(a, "action", ""), Json.Str(a, "url", "")); break;
+                case "yt.nav":
+                    BrowserNavigate(Json.Str(a, "action", ""), Json.Str(a, "url", ""));
+                    if (Json.Bool(a, "focus")) SetBrowserKeyboardMode(true);
+                    break;
                 case "yt.tabNew":
                     {
                         var url = HttpAddress(Json.Str(a, "url", ""));
@@ -588,7 +596,22 @@ namespace JellyPanel
                         ActivateTab(tab);
                         break;
                     }
-                case "yt.tabSelect": ActivateTab(FindTab(a)); break;
+                case "yt.tabSelect":
+                    var selected = FindTab(a);
+                    ActivateTab(selected);
+                    if (selected != null && (selected.View != null || selected.Url != null) && Json.Bool(a, "focus"))
+                        SetBrowserKeyboardMode(true);
+                    break;
+                case "yt.tabMove":
+                    var moving = FindTab(a);
+                    int beforeId = (int)Json.Num(a, "before", -1);
+                    var before = tabs.FirstOrDefault(t => t.Id == beforeId);
+                    if (moving == null || before == moving || (before == null && beforeId != 0)) break;
+                    tabs.Remove(moving);
+                    tabs.Insert(before == null ? tabs.Count : tabs.IndexOf(before), moving);
+                    SaveTabs();
+                    PostYtState();
+                    break;
                 case "yt.tabClose": { var tab = FindTab(a); if (tab != null) CloseTab(tab); break; }
                 case "yt.tabMute": { var tab = FindTab(a); if (tab != null) MuteTab(tab, Json.Bool(a, "on")); break; }
                 case "yt.tabDuplicate":

@@ -262,6 +262,7 @@ namespace JellyPanel
             bool restoring = args.Length > 1 && args[1] == "restore";
             bool arcadeOnly = args.Length > 1 && args[1] == "arcade";
             bool diskAudit = args.Length > 1 && args[1] == "disk-audit";
+            bool keyboardFocus = args.Length > 1 && args[1] == "keyboard-focus";
             var config = Path.Combine(Log.Root, "config");
             Directory.CreateDirectory(config);
             typeof(DataFiles).GetField("configDir", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, config);
@@ -274,7 +275,7 @@ namespace JellyPanel
             }));
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            var form = new MainForm { Opacity = 0, ShowInTaskbar = false };
+            var form = new MainForm { Opacity = keyboardFocus ? 1 : 0, ShowInTaskbar = keyboardFocus };
             Application.ThreadException += (s, e) => { failure = e.Exception; form.Dispose(); };
             // The full normal run includes the music/arcade viewport captures; the focused run is shorter.
             var watchdog = new Timer { Interval = Environment.GetEnvironmentVariable("JELLY_TEST_ONLINE_YOUTUBE") == "1" ? 115000 : arcadeOnly ? 45000 : 100000 };
@@ -295,6 +296,7 @@ namespace JellyPanel
                     }
                     if (!ready) throw new Exception("UI did not boot");
                     if (diskAudit) { await DiskAudit(form, web); form.Close(); return; }
+                    if (keyboardFocus) { await NativeKeyboardChecks(form, web); form.Close(); return; }
                     if (arcadeOnly) { await ArcadeUiChecks(web); form.Close(); return; }
                     await web.CoreWebView2.ExecuteScriptAsync(Exercise);
                     string status = "";
@@ -317,7 +319,7 @@ namespace JellyPanel
             Application.Run(form);
             watchdog.Dispose();
             if (failure != null) { Console.Error.WriteLine(failure); return 1; }
-            if (diskAudit) return 0;
+            if (diskAudit || keyboardFocus) return 0;
             if (arcadeOnly) { Console.WriteLine("Visual checks: " + Log.Root); return 0; }
             try
             {

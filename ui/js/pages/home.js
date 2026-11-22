@@ -121,7 +121,7 @@ function musicCard() {
     const apps = await mediaApps(3);
     if (!active || live.session()) return;
     const launchers = apps.map((a) => ({ label: a.name, img: appIconUrl(a.id, 48), run: () => runAction({ type: 'app', id: a.id }) }));
-    launchers.push({ label: 'YouTube', ic: 'youtube', run: () => go('youtube') });
+    launchers.push({ label: 'YouTube', ic: 'youtube', run: () => go('youtube', { focus: true }) });
     empty.replaceChildren(
       emptyState('現在很安靜'),
       h('div.row', { style: { justifyContent: 'center', flexWrap: 'wrap' } }, launchers.map((l) =>

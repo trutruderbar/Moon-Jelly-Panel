@@ -1,21 +1,30 @@
-// Native keyboard focus is requested only by an explicit mouse click or the toolbar button.
-// Touch-only panel controls keep the foreground game focused. Site handlers retain priority.
+// The host assigns native focus. Site handlers retain priority for video shortcuts.
 (() => {
   const post = message => { try { chrome.webview.postMessage(message); } catch {} };
   const editable = target => !!target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="slider"]');
   let preferred = null, lastPointer = '';
   document.addEventListener('pointerdown', e => {
+    if (!e.isTrusted) return;
     lastPointer = e.pointerType;
     const video = (e.composedPath?.() || [e.target]).find(el => el?.tagName === 'VIDEO');
     if (video) preferred = video;
   }, true);
   document.addEventListener('click', e => {
-    if ((e.pointerType || lastPointer) === 'mouse' && e.button === 0) {
+    const pointer = e.pointerType || lastPointer;
+    if (e.isTrusted && e.detail && e.button === 0 && (pointer === 'mouse' || (pointer === 'touch' && editable(e.target)))) {
       // Native activation between mouse-down and mouse-up can cancel Chromium's click.
       // Let the completed click (including a link's default action) finish first.
       setTimeout(() => post('keyboard-focus'), 0);
     }
   });
+
+  window.addEventListener('keydown', e => {
+    if (!e.isTrusted || e.isComposing || e.keyCode === 229 || e.altKey || e.metaKey || e.shiftKey || document.fullscreenElement) return;
+    if ((!e.ctrlKey && e.key === 'F6') || (e.ctrlKey && e.key.toLowerCase() === 'l')) {
+      e.preventDefault();
+      post('keyboard-address');
+    }
+  }, true);
 
   const visible = video => {
     const r = video.getBoundingClientRect(), style = getComputedStyle(video);
@@ -45,7 +54,7 @@
   window.addEventListener('keydown', e => {
     const path = e.composedPath?.() || [e.target];
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || path.some(editable)) return;
-    if (e.key === 'Escape' && !document.fullscreenElement) { post('keyboard-release'); return; }
+    if (e.isTrusted && e.key === 'Escape' && !document.fullscreenElement) { post('keyboard-release'); return; }
     // Let YouTube implement its own complete shortcut set without double-seeking/toggling.
     if (/(^|\.)youtube\.com$/i.test(location.hostname)) return;
     if ((e.key === ' ' || e.key === 'Enter') && path.some(target => target?.closest?.('button,a[href],[role="button"]'))) return;

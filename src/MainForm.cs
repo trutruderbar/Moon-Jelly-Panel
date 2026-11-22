@@ -107,7 +107,12 @@ namespace JellyPanel
                 return;
             }
             if (m.Msg == Native.WM_CLIPBOARDUPDATE) { Clip.Record(); return; }
-            if (m.Msg == Native.WM_HOTKEY && m.WParam.ToInt64() == 1) { ShowPanel(); return; }
+            if (m.Msg == Native.WM_HOTKEY && m.WParam.ToInt64() == 1)
+            {
+                ShowPanel();
+                FocusPanelKeyboard("dock");
+                return;
+            }
             if (m.Msg == Native.WM_DISPLAYCHANGE)
                 BeginInvoke(new Action(OnDisplaysChanged));
             base.WndProc(ref m);
@@ -137,7 +142,8 @@ namespace JellyPanel
                 return;
             }
             Native.AddClipboardFormatListener(Handle);
-            Native.RegisterHotKey(Handle, 1, Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); // Ctrl+Alt+J 呼喚面板
+            if (!Native.RegisterHotKey(Handle, 1, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, 0x4A))
+                Log.Info("win.keyboard: Ctrl+Alt+J is unavailable");
             Remote.Handler = (cmd, arg) => BeginInvoke(new Action(() => RemoteExec(cmd, arg)));
             GameMode.VolumeGet = () =>
             {

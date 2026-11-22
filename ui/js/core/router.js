@@ -23,7 +23,7 @@ export async function go(id, opts) {
   if (!p) {
     if (!loading[id]) {
       loading[id] = Promise.resolve().then(() => registry[id]()).then(({ default: mod }) => {
-        const el = h('section.page', { dataset: { page: id } });
+        const el = h('section.page', { dataset: { page: id }, inert: true });
         $('#pages').appendChild(el);
         try { mod.mount(el); }
         catch (e) { el.remove(); throw e; }
@@ -46,12 +46,14 @@ export async function go(id, opts) {
   live.emit('page', id);
   const pp = prev && pages[prev];
   if (pp) {
+    pp.el.inert = true;
     try { pp.mod.hide?.(); } catch (e) { console.error(e); }
     const out = pp.el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.975)' }], { duration: 160, easing: 'ease-in' });
     out.onfinish = () => { if (current !== prev) pp.el.classList.remove('on'); };
   }
   for (const a of p.el.getAnimations()) a.cancel();
   p.el.classList.add('on');
+  p.el.inert = false;
   p.el.animate([
     { opacity: 0, transform: 'translateY(22px) scale(.97)' },
     { opacity: 1, transform: 'translateY(-4px) scale(1.006)', offset: 0.62 },

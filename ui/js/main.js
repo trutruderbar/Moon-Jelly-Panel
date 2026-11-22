@@ -6,7 +6,7 @@ import { configureSound, sfx } from './core/sound.js';
 import { register, go } from './core/router.js';
 import { icon } from './core/icons.js';
 import { h, cssVar, setFpsCap } from './core/util.js';
-import { initDock } from './ui/dock.js';
+import { focusDock, initDock } from './ui/dock.js';
 import { initBackground } from './ui/background.js';
 import { initStandby } from './fx/standby.js';
 import { appForSession } from './core/art.js';
@@ -127,8 +127,16 @@ async function boot() {
   initJelly();
   initChrome();
   initFocusBridge();
-  await initLive(init);
   initDock({ onSettings: () => import('./pages/settings.js').then((m) => m.openSettings()) });
+  bridge.on('win.keyboard', target => {
+    live.emit('activity');
+    if (live.overlays) {
+      const overlay = document.querySelector('#overlays > :last-child');
+      (overlay?.querySelector('[role="dialog"] button') || overlay)?.focus();
+    } else if (target === 'dock') focusDock();
+    else live.emit('browserFocus', target);
+  });
+  await initLive(init);
   live.on('pageerror', () => toast('頁面載入失敗，請再試一次', 'xCircle'));
   initStandby();
   initIdleGovernor();
@@ -173,7 +181,14 @@ async function boot() {
   document.addEventListener('visibilitychange', () => bridge.pauseFeeds(document.hidden));
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'F11') { e.preventDefault(); setMode(live.win && live.win.mode === 'window' ? 'fullscreen' : 'window'); }
+    if (e.key === 'Escape' && !live.overlays && !e.ctrlKey && !e.altKey && !e.metaKey &&
+        !e.target.closest('input, textarea, select, [contenteditable], .game-stage')) {
+      e.preventDefault();
+      if (e.target.closest('#dock')) bridge.send('win.keyboardRelease');
+      else focusDock();
+    }
   });
   window.addEventListener('error', (e) => bridge.send('app.log', { msg: `${e.message} @ ${e.filename}:${e.lineno}` }));
   window.addEventListener('unhandledrejection', (e) => bridge.send('app.log', { msg: 'rejection: ' + ((e.reason && e.reason.stack) || e.reason) }));

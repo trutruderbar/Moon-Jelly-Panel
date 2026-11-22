@@ -6,9 +6,10 @@ import { live } from '../core/live.js';
 import { store } from '../core/store.js';
 import { sfx } from '../core/sound.js';
 import { sheet, toast, confirmSheet } from '../ui/components.js';
+import { bindTabDrag } from '../ui/tab-drag.js';
 import * as bridge from '../core/bridge.js';
 
-let frame, active = false, timer = 0, state = null, shownTab = 0;
+let frame, active = false, state = null, shownTab = 0, focusNext = false;
 const ui = {};
 const tabEls = new Map();
 
@@ -54,7 +55,15 @@ function rectOf(el) {
 function place() {
   if (!active || (live.overlays || 0) > 0 || document.hidden) { bridge.send('yt.hide'); return; }
   const r = rectOf(frame);
-  bridge.call('yt.show', { x: r.x + 3, y: r.y + 3, w: r.w - 6, h: r.h - 6, dpr: window.devicePixelRatio || 1, radius: 24 }).catch(() => {});
+  if (r.w <= 14 || r.h <= 14) return;
+  const focus = focusNext;
+  focusNext = false;
+  bridge.call('yt.show', { x: r.x + 3, y: r.y + 3, w: r.w - 6, h: r.h - 6, dpr: window.devicePixelRatio || 1, radius: 24, focus })
+    .then(() => { if (focus) focusBlankStart(state?.tab); }).catch(() => {});
+}
+
+function focusBlankStart(id) {
+  if (active && !live.overlays && !document.hidden && state?.tab === id && state?.blank) ui.startInput.focus();
 }
 
 /** "bbc.com" becomes a URL; anything else becomes a Google search. */
@@ -75,13 +84,13 @@ const quiet = (p) => p.catch(() => {});
 function navigate(url) {
   if (!url) return;
   sfx.pop(1.1);
-  quiet(run('yt.nav', { action: 'url', url }));
+  quiet(run('yt.nav', { action: 'url', url, focus: true }));
 }
 
 function newTab(url) {
   if (state && state.tabs.length >= state.maxTabs) { toast(`最多 ${state.maxTabs} 個分頁，先關掉一些吧`, 'info'); return; }
   sfx.pop(1.15);
-  quiet(run('yt.tabNew', url ? { url, next: true } : {}));
+  quiet(run('yt.tabNew', url ? { url, next: true } : {}).then(() => { if (!url) focusBlankStart(state?.tab); }));
 }
 
 function closeTab(id) {
@@ -111,16 +120,40 @@ function tabIcon(t) {
 }
 
 function makeTab(id) {
+  const grip = h('span.tab-grip', { title: '左右拖曳重新排列', 'aria-hidden': 'true' });
   const ic = h('span.tab-ic');
   const title = h('span.tab-title.ellipsis');
   const sound = h('button.tab-sound', { title: '靜音／取消靜音' });
   const close = h('button.tab-x', { html: icon('close'), title: '關閉分頁' });
-  const el = h('div.br-tab', { role: 'tab' }, ic, title, sound, close);
+  const el = h('div.br-tab', { role: 'tab', tabindex: '0', dataset: { tab: id } }, grip, ic, title, sound, close);
+  const select = () => {
+    sfx.tap();
+    quiet(run('yt.tabSelect', { id, focus: true }).then(() => focusBlankStart(id)));
+  };
   el.addEventListener('click', (e) => {
     if (e.target.closest('.tab-x, .tab-sound')) return;
-    if (state?.tab === id) return;
-    sfx.tap();
-    quiet(run('yt.tabSelect', { id }));
+    select();
+  });
+  el.addEventListener('keydown', e => {
+    if (e.target !== el || e.altKey || e.metaKey) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      if (!e.repeat) tabMenu(id);
+      return;
+    }
+    if (!e.ctrlKey && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      if (!e.repeat) select();
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const step = e.key === 'ArrowLeft' ? -1 : 1;
+    const index = state.tabs.findIndex(tab => tab.id === id);
+    const neighbor = state.tabs[index + step];
+    e.preventDefault();
+    if (!neighbor) return;
+    if (e.ctrlKey && e.shiftKey) moveTab(id, step < 0 ? neighbor.id : state.tabs[index + 2]?.id || 0);
+    else if (!e.ctrlKey) tabEls.get(neighbor.id)?.focus();
   });
   close.addEventListener('click', () => closeTab(id));
   sound.addEventListener('click', () => {
@@ -129,7 +162,8 @@ function makeTab(id) {
     sfx.soft();
     quiet(run('yt.tabMute', { id, on: !t.muted }));
   });
-  onLongPress(el, () => tabMenu(id));
+  el.addEventListener('contextmenu', e => { if (!e.target.closest('button')) tabMenu(id); });
+  onLongPress(el, e => { if (e.pointerType !== 'mouse' && !e.target.closest('.tab-grip, button')) tabMenu(id); });
   el._parts = { ic, title, sound, iconKey: '', soundKey: '' };
   return el;
 }
@@ -156,6 +190,8 @@ function updateTab(el, t, on) {
 }
 
 function renderTabs(s) {
+  const focused = document.activeElement;
+  const restoreFocus = ui.strip.contains(focused);
   const ids = new Set(s.tabs.map((t) => t.id));
   for (const [id, el] of tabEls) if (!ids.has(id)) { el.remove(); tabEls.delete(id); }
   s.tabs.forEach((t, i) => {
@@ -164,11 +200,18 @@ function renderTabs(s) {
     updateTab(el, t, t.id === s.tab);
     if (ui.strip.children[i] !== el) ui.strip.insertBefore(el, ui.strip.children[i] || null);
   });
+  if (restoreFocus && focused.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
   ui.newTab.classList.toggle('full', s.tabs.length >= s.maxTabs);
   if (s.tab !== shownTab) {
     shownTab = s.tab;
     requestAnimationFrame(() => tabEls.get(s.tab)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }));
   }
+}
+
+function moveTab(id, before) {
+  const index = state?.tabs.findIndex(tab => tab.id === id) ?? -1;
+  if (index < 0 || before === (state.tabs[index + 1]?.id || 0)) return;
+  quiet(run('yt.tabMove', { id, before }));
 }
 
 function tabMenu(id) {
@@ -251,7 +294,7 @@ function renderOmni(s) {
 
 function startEditing() {
   ui.omni.classList.add('editing');
-  ui.input.value = state?.blank ? '' : (state?.url || '');
+  if (document.activeElement !== ui.input) ui.input.value = state?.blank ? '' : (state?.url || '');
   ui.input.focus();
   ui.input.select();
 }
@@ -345,7 +388,9 @@ function buildStart() {
   });
   const go = h('button.start-go', { html: icon('forward'), title: '前往' });
   const submit = () => { const url = toUrl(ui.startInput.value); if (url) { ui.startInput.value = ''; ui.startInput.blur(); navigate(url); } };
-  ui.startInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  ui.startInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+  });
   go.addEventListener('click', submit);
   ui.tiles = h('div.start-tiles');
   ui.recent = h('div.start-recent');
@@ -371,7 +416,7 @@ function render(s) {
   ui.keys.disabled = !!s.blank;
   ui.keys.classList.toggle('on', !!s.keyboard);
   ui.keys.setAttribute('aria-pressed', String(!!s.keyboard));
-  ui.keys.title = s.keyboard ? '影片快捷鍵已啟用（Esc 離開）' : '影片快捷鍵（用實體鍵盤控制影片）';
+  ui.keys.title = s.keyboard ? '網頁鍵盤已啟用（Esc 回工具列）' : '鍵盤焦點移到網頁（F6）';
   frame.classList.toggle('blank', !!s.blank);
   frame.classList.toggle('loaded', !s.loading);
   const key = s.blank ? s.tab + '|' + (s.closed || []).map((c) => c.u).join(' ') : '';
@@ -392,13 +437,14 @@ export default {
 
     ui.newTab = h('button.br-new', { html: icon('plus'), title: '新分頁' });
     ui.strip = h('div.br-strip', { role: 'tablist' }, ui.newTab); // + follows the last tab and sticks to the edge when tabs overflow
+    bindTabDrag(ui.strip, moveTab);
     ui.newTab.addEventListener('click', () => newTab());
 
     mk('back', 'back', '上一頁', () => nav('back'));
     mk('fwd', 'forward', '下一頁', () => nav('forward'));
     mk('reload', 'refresh', '重新整理', () => nav(state?.loading ? 'stop' : 'reload'));
     mk('kb', 'keyboard', '觸控鍵盤', () => bridge.send('sys.touchkb'));
-    mk('keys', 'command', '影片快捷鍵', () => quiet(run('yt.keyboard', { on: !state?.keyboard })));
+    mk('keys', 'command', '鍵盤焦點移到網頁', () => quiet(run('yt.keyboard', { on: !state?.keyboard })));
     mk('menu', 'more', '更多', openMenu);
 
     ui.omniIc = h('span.omni-ic');
@@ -411,8 +457,9 @@ export default {
       autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'go',
     });
     ui.input.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') { e.preventDefault(); const url = toUrl(ui.input.value); if (url) { ui.input.blur(); navigate(url); } }
-      else if (e.key === 'Escape') ui.input.blur();
+      else if (e.key === 'Escape') { e.preventDefault(); ui.input.blur(); view.focus(); }
     });
     ui.input.addEventListener('blur', () => { ui.omni.classList.remove('editing'); if (state) renderOmni(state); });
     const clear = h('button.omni-clear', { html: icon('close'), title: '清除' });
@@ -433,16 +480,34 @@ export default {
     live.on('overlay', () => { if (active) place(); });
     live.on('win', () => { if (active) setTimeout(place, 80); });
     live.on('yt', render);
+    live.on('browserFocus', target => {
+      if (!active) return;
+      if (target === 'address') startEditing();
+      else ui.keys.focus({ preventScroll: true });
+    });
+    document.addEventListener('keydown', e => {
+      if (!active || live.overlays || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); startEditing(); }
+      else if (!e.ctrlKey && e.key === 'F6') {
+        e.preventDefault();
+        if (state?.blank) ui.startInput.focus();
+        else quiet(run('yt.keyboard', { on: true }));
+      }
+    });
     store.on('browser.bookmarks', () => { if (state) renderOmni(state); renderStart(); });
   },
-  show() {
+  show(options) {
     active = true;
-    clearTimeout(timer);
-    timer = setTimeout(place, 480);
+    focusNext = !!options?.focus;
+    place();
+  },
+  reselect(options) {
+    focusNext = !!options?.focus;
+    place();
   },
   hide() {
     active = false;
-    clearTimeout(timer);
+    focusNext = false;
     bridge.send('yt.hide');
   },
 };

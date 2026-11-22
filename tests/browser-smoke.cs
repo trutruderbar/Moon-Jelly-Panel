@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Web.WebView2.Core;
@@ -169,6 +170,17 @@ namespace JellyPanel
             var saved = Json.List(new Dictionary<string, object> { { "t", store.Get("browser.tabs") } }, "t");
             if (saved.Count != 2 || Json.Str(Json.Obj(saved[1]), "u") != second) throw new Exception("open tabs were not saved");
 
+            int firstId = tabs[0].Id;
+            int otherId = tabs[1].Id;
+            await TabDragChecks(web, firstId, otherId);
+            if (ytField.GetValue(form) != first || first.IsDisposed || !first.Visible || view.Visible)
+                throw new Exception("reordering changed the active tab or its loaded view: active view matches=" +
+                    (ytField.GetValue(form) == first) + ", original visible=" + first.Visible + ", other visible=" + view.Visible);
+            var ordered = Json.List(new Dictionary<string, object> { { "t", store.Get("browser.tabs") } }, "t");
+            if (Json.Str(Json.Obj(ordered[0]), "u") != second || store.GetNum("browser.tab", -1) != 1)
+                throw new Exception("tab order or the new active index was not persisted");
+            await run("yt.tabMove", new Dictionary<string, object> { { "id", firstId }, { "before", otherId } });
+
             int secondId = tabs[1].Id;
             await run("yt.tabClose", new Dictionary<string, object> { { "id", secondId } });
             if (tabs.Count != 1 || !view.IsDisposed || closed.Count == 0 || Json.Str(closed[0], "u") != second) throw new Exception("closing a tab did not release it and remember it");
@@ -185,7 +197,94 @@ namespace JellyPanel
             var shown = typeof(MainForm).GetField("browserShown", Instance);
             for (int i = 0; i < 100 && (bool)shown.GetValue(form); i++) await Task.Delay(50);
             if ((bool)shown.GetValue(form) || first.Visible) throw new Exception("leaving the browser page did not hide the tabs");
-            Console.WriteLine("Browser tabs passed: start page, own view per tab, favicon/title/mute and sound state, background page kept, close/reopen, overflowing strip, saved tab list.");
+            Console.WriteLine("Browser tabs passed: independent views, mouse and touch reordering, keyboard reordering, saved active index, close/reopen, overflowing strip.");
+        }
+
+        static async Task TabDragChecks(WebView2 web, int first, int second)
+        {
+            string tab = ".br-tab[data-tab='" + first + "']";
+            string secondTab = ".br-tab[data-tab='" + second + "']";
+            string firstAtStart = "document.querySelector('.br-tab').dataset.tab==='" + first + "'";
+            string secondAtStart = "document.querySelector('.br-tab').dataset.tab==='" + second + "'";
+            await WaitScript(web, firstAtStart + " && document.querySelectorAll('.br-tab').length===2", "original tab order");
+            await Task.Delay(350);
+            var mouse = Json.Obj(Json.Parse(await web.CoreWebView2.ExecuteScriptAsync(@"(()=> {
+                const [a,b]=Array.from(document.querySelectorAll('.br-tab'),t=>t.getBoundingClientRect());
+                return {x0:a.x+a.width*.42,x1:b.x+b.width*.66,y:a.y+a.height/2};
+            })()")));
+            string y = Json.Num(mouse, "y").ToString(CultureInfo.InvariantCulture);
+            string x0 = Json.Num(mouse, "x0").ToString(CultureInfo.InvariantCulture);
+            string x1 = Json.Num(mouse, "x1").ToString(CultureInfo.InvariantCulture);
+            var core = web.CoreWebView2;
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"mousePressed\",\"x\":" + x0 + ",\"y\":" + y + ",\"button\":\"left\",\"buttons\":1,\"clickCount\":1}");
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":" + x1 + ",\"y\":" + y + ",\"buttons\":1}");
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"mouseReleased\",\"x\":" + x1 + ",\"y\":" + y + ",\"button\":\"left\",\"clickCount\":1}");
+            await WaitScript(web, secondAtStart, "mouse moves a tab right");
+            var grip = Json.Obj(Json.Parse(await core.ExecuteScriptAsync(@"(()=> {
+                const a=document.querySelector(" + Json.Serialize(tab + " .tab-grip") + @").getBoundingClientRect();
+                const b=document.querySelector(" + Json.Serialize(secondTab) + @").getBoundingClientRect();
+                return {x0:a.x+a.width/2,y:a.y+a.height/2,x1:b.x+b.width*.26};
+            })()")));
+            await DockTouch(web, Json.Num(grip, "x0"), Json.Num(grip, "y"), Json.Num(grip, "x1"), Json.Num(grip, "y"));
+            await WaitScript(web, firstAtStart, "touch grip moves a tab left");
+            await core.ExecuteScriptAsync("document.querySelector(" + Json.Serialize(tab) + ").focus()");
+            await VideoKey(web, "ArrowRight", "ArrowRight", 39, 10); // Ctrl + Shift
+            await WaitScript(web, secondAtStart + " && document.activeElement.dataset.tab==='" + first + "'", "keyboard moves tab while retaining tab keyboard focus");
+        }
+
+        // Opt-in because actual Windows keystrokes are used. Abort if any other window takes focus.
+        static async Task NativeKey(MainForm form, byte key, byte modifier = 0)
+        {
+            if (Native.GetForegroundWindow() != form.Handle) throw new Exception("Test panel lost Windows foreground");
+            if (modifier != 0) Native.keybd_event(modifier, 0, 0, UIntPtr.Zero);
+            Native.keybd_event(key, 0, 0, UIntPtr.Zero);
+            Native.keybd_event(key, 0, 2, UIntPtr.Zero);
+            if (modifier != 0) Native.keybd_event(modifier, 0, 2, UIntPtr.Zero);
+            await Task.Delay(120);
+        }
+
+        static async Task NativeKeyboardChecks(MainForm form, WebView2 web)
+        {
+            await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", "{\"width\":1280,\"height\":800,\"deviceScaleFactor\":1,\"mobile\":false}");
+            await WaitScript(web, "document.querySelector('.dock-item[data-page=youtube]').offsetHeight>0", "keyboard test dock");
+            Native.UnregisterHotKey(form.Handle, 1);
+            if (!Native.RegisterHotKey(form.Handle, 1, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, 0x77))
+                throw new Exception("Temporary Ctrl+Alt+F8 test shortcut is in use");
+            foreach (byte key in new byte[] { 0x11, 0x12, 0x77 }) Native.keybd_event(key, 0, 0, UIntPtr.Zero);
+            foreach (byte key in new byte[] { 0x77, 0x12, 0x11 }) Native.keybd_event(key, 0, 2, UIntPtr.Zero);
+            await Task.Delay(350);
+            if (Native.GetForegroundWindow() != form.Handle)
+                throw new Exception("Windows foreground activation failed after the registered test hotkey (before DOM focus)");
+            await WaitScript(web, "document.hasFocus() && document.activeElement.dataset.page==='home'", "global shortcut takes native dock focus");
+            await NativeKey(form, 0x28); // ArrowDown
+            await WaitScript(web, "document.activeElement.dataset.page==='monitor'", "native dock down arrow");
+            await NativeKey(form, 0x28);
+            await NativeKey(form, 0x28);
+            await WaitScript(web, "document.activeElement.dataset.page==='youtube'", "native browser dock button");
+            await NativeKey(form, 0x0D); // Enter
+            var ytField = typeof(MainForm).GetField("yt", Instance);
+            WebView2 browser = null;
+            for (int i = 0; i < 100; i++)
+            {
+                browser = ytField.GetValue(form) as WebView2;
+                if (browser != null && browser.ContainsFocus) break;
+                await Task.Delay(75);
+            }
+            if (browser == null || !browser.ContainsFocus) throw new Exception("opening the browser did not hand over native focus");
+            browser.CoreWebView2.NavigateToString("<!doctype html><input id=first autocomplete=off><input id=second autocomplete=off>");
+            await WaitScript(browser, "document.hasFocus() && !!document.querySelector('#first')", "website received focus without a mouse click");
+            await NativeKey(form, 0x09); // Tab
+            await WaitScript(browser, "document.activeElement.id==='first'", "native Tab reaches the first webpage field");
+            if (Native.GetForegroundWindow() != form.Handle) throw new Exception("Test panel lost Windows foreground before text input");
+            SystemControl.SendText("鍵7"); // Windows Unicode input avoids dependence on the active keyboard layout.
+            await WaitScript(browser, "document.querySelector('#first').value==='鍵7'", "Windows keyboard text reached the webpage");
+            await NativeKey(form, 0x4C, 0x11); // Ctrl+L
+            await WaitScript(web, "document.hasFocus() && document.activeElement.classList.contains('omni-input')", "Ctrl+L moves native focus to the address bar");
+            await NativeKey(form, 0x75); // F6
+            await WaitScript(browser, "document.hasFocus()", "F6 restores native webpage focus");
+            Native.SendMessage(form.Handle, Native.WM_HOTKEY, new IntPtr(1), IntPtr.Zero);
+            await WaitScript(web, "document.hasFocus() && document.activeElement.dataset.page==='youtube'", "global shortcut returns from browser to dock");
+            Console.WriteLine("Native Windows keyboard passed: dock arrows and Enter, browser tabbing and text with no mouse, Ctrl+L, F6 and return to dock.");
         }
 
         static async Task BrowserLayoutChecks(MainForm form, WebView2 browser)

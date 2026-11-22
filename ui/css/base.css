@@ -164,7 +164,7 @@ svg { display: block; }
 .dock-pin-editor { display: grid; gap: 8px; }
 .dock-pin-slot { display: grid; grid-template-columns: max-content minmax(0,1fr); align-items: center; gap: 14px; }
 .dock-picker [hidden] { display: none; }
-.dock-item:focus-visible, .dock-picker :is(button,select):focus-visible, .cup-card:focus-visible {
+:is(#app, #overlays) :is(button, a[href], input, select, textarea, [tabindex]):focus-visible {
   outline: 3px solid var(--ink); outline-offset: -3px;
 }
 

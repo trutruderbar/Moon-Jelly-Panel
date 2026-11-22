@@ -39,7 +39,7 @@ function buildLaunchers() {
   mediaApps(4).then(apps => {
     const items = apps.map(a => h('button.launch', { title: a.name, onclick: () => { sfx.pop(); runAction({ type: 'app', id: a.id }); } },
       h('img', { src: appIconUrl(a.id, 96), alt: '' }), h('span.ellipsis', a.name)));
-    items.push(h('button.launch', { onclick: () => { sfx.pop(); go('youtube'); } }, h('span.launch-ic', { html: icon('youtube') }), h('span', 'YouTube')));
+    items.push(h('button.launch', { onclick: () => { sfx.pop(); go('youtube', { focus: true }); } }, h('span.launch-ic', { html: icon('youtube') }), h('span', 'YouTube')));
     els.launch.replaceChildren(...items);
   });
 }
